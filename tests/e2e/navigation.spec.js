@@ -63,6 +63,9 @@ test.describe('DEF-25 a 375 px', () => {
     test.info().annotations.push({ type: 'defecto', description: 'DEF-25' });
     await openApp(page);
     await page.waitForTimeout(1000);
-    expect(await page.evaluate(() => innerWidth)).toBeLessThanOrEqual(375);
+    // Chromium (isMobile) agranda el viewport de layout; WebKit deja innerWidth en 375 y el
+    // contenido desborda. Se mide el mayor de los dos para que el criterio no dependa del motor.
+    const width = await page.evaluate(() => Math.max(innerWidth, document.documentElement.scrollWidth));
+    expect(width).toBeLessThanOrEqual(375);
   });
 });

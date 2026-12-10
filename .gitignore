@@ -9,3 +9,6 @@ dist/
 # playwright
 test-results/
 playwright-report/
+
+# build demo
+dist-demo/

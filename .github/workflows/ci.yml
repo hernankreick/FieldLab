@@ -1,0 +1,78 @@
+name: CI
+
+# CI aislado de producción:
+# - no usa secretos ni variables del repositorio;
+# - las pruebas E2E corren contra el build DEMO (datos ficticios en memoria) en localhost;
+# - el build demo se compila con variables "canario" que imitan una configuración
+#   de Supabase y se verifica que no queden en el bundle.
+# No despliega nada.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITE_SUPABASE_URL: ''
+  VITE_SUPABASE_ANON_KEY: ''
+
+jobs:
+  unit-build-isolation:
+    name: Unit, builds y aislamiento
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pruebas unitarias (caracterización + científicas todo)
+        run: npm run test:unit
+      - name: Autoprueba del verificador de aislamiento
+        run: npm run test:isolation
+      - name: Build demo con configuración canario (debe quedar aislado)
+        env:
+          VITE_SUPABASE_URL: https://ci-canary-not-a-real-project.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-canary-anon-key-not-real-0123456789
+        run: npm run build:demo
+      - name: Build de producción compila (variables ficticias, sin desplegar)
+        env:
+          VITE_SUPABASE_URL: https://ci-canary-not-a-real-project.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-canary-anon-key-not-real-0123456789
+        run: npm run build
+
+  e2e:
+    name: E2E demo (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Instalar navegador
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Playwright
+        run: npx playwright test --project=${{ matrix.browser }}
+      - name: Informe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

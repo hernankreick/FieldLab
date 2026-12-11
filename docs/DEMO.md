@@ -44,6 +44,12 @@ También abre los formularios públicos simulados (`/hooper/:teamId`, `/rpe/:tea
 solo en el navegador (localStorage, prefijo `fieldlab_`). También se puede elegir el
 escenario con `?escenario=normal|lento|error-lectura|error-guardado`.
 
+Para pruebas automatizadas existe además un control sin interfaz: la clave de
+sessionStorage `fieldlab_demo_fail_tables` (por ejemplo `loads,wellness`) hace fallar
+solo la lectura de esas tablas, para simular un error parcial. Cada lectura queda
+registrada en `window.__fieldlabDemoReads` (nombre de la tabla), para comprobar por
+ejemplo que un refresco periódico se detuvo.
+
 ## Aislamiento de producción (cuatro capas)
 
 1. **Sin cliente real en el bundle**: `scripts/vite-plugin-demo.js` reemplaza

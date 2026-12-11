@@ -18,6 +18,17 @@ import { buildSeed, DEMO_COACH } from './seed';
 import { getScenario, SCENARIOS } from './scenario';
 
 const DB_KEY = 'fieldlab_demo_db_v1';
+// Control para pruebas: lista de tablas (separadas por coma) cuya lectura falla.
+// Permite probar un error parcial, por ejemplo plantel correcto y cargas con error.
+const FAIL_TABLES_KEY = 'fieldlab_demo_fail_tables';
+
+function failingReadTables() {
+  try {
+    return (sessionStorage.getItem(FAIL_TABLES_KEY) || '').split(',').map(t => t.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 const SIGNED_OUT_KEY = 'fieldlab_demo_signed_out';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCENARIO_DELAY_MS = { [SCENARIOS.LENTO]: 2500 };
@@ -182,12 +193,19 @@ class DemoQuery {
   }
 
   async execute() {
+    // Registro de lecturas para las pruebas (por ejemplo, comprobar que un refresco periódico se detuvo).
+    if (this.op === 'select') {
+      try { (window.__fieldlabDemoReads ||= []).push(this.table); } catch { /* sin window */ }
+    }
     const scenario = getScenario();
     const delay = SCENARIO_DELAY_MS[scenario] ?? 120;
     await new Promise(res => setTimeout(res, delay));
     const isWrite = this.op !== 'select';
     if (scenario === SCENARIOS.ERROR_LECTURA && !isWrite) {
       return { data: null, error: demoError('Error de lectura simulado (demo)'), status: 500 };
+    }
+    if (!isWrite && failingReadTables().includes(this.table)) {
+      return { data: null, error: demoError(`Error de lectura simulado en ${this.table} (demo)`), status: 500 };
     }
     if (scenario === SCENARIOS.ERROR_GUARDADO && isWrite) {
       return { data: null, error: demoError('Error de guardado simulado (demo)'), status: 500 };

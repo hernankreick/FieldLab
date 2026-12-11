@@ -18,7 +18,7 @@ Severidad: C crítica · A alta · M media · B baja.
 | DEF-01 | C | RPE (QR, RPE x 2) y sRPE (Sesión, RPE x min) se guardan en la misma columna `loads.value`; Sesión vuelve a leer la sRPE como RPE | `RPEForm.jsx:70-75`, `CargaSesionView.jsx:62-73,124-133` | E2E `public-forms` (anotación) |
 | DEF-02 | A | Doble toque en "Guardar sesión" duplica registros | `CargaSesionView.jsx:106-138,314` | E2E `flows` |
 | DEF-03 | C | "Sesión guardada" aunque fallen todos los inserts | `CargaSesionView.jsx:124-137` | E2E `flows` |
-| DEF-04 | C | Datos ficticios (`src/data/players.js`, `MOCK_HISTORY`, tabla MOCK) mostrados como reales: equipo vacío, error de lectura, carga inicial del Dashboard y del perfil | `Dashboard.jsx:131,150-155,179-181`, `ACWR.jsx:12-17,81`, `PlayerProfile.jsx:376-397` | E2E `flows` (la parte del perfil se corrige con DEF-24) |
+| DEF-04 | C | Datos ficticios (`src/data/players.js`, `MOCK_HISTORY`, tabla MOCK) mostrados como reales: equipo vacío, error de lectura, carga inicial del Dashboard y del perfil | `Dashboard.jsx:131,150-155,179-181`, `ACWR.jsx:12-17,81` | E2E `flows`. La parte del perfil (`PlayerProfile.jsx`) se corrige con DEF-24 |
 | DEF-05 | C | ACWR del Dashboard calculado sobre filas en lugar de una serie diaria | `Dashboard.jsx:168-169` | unit `scientific/acwr` |
 | DEF-06 | A | Faltante tratado como 0 o como ACWR 1.0 "óptimo"; sin historial mínimo; EWMA iniciado con el primer valor | `Dashboard.jsx:172`, `calculations.js:21-22`, `storage.js:157` | unit `scientific/acwr`, `dates-storage` |
 | DEF-07 | A | Escala de sueño invertida: `composite` suma el sueño sin invertir (7 = excelente) | `schema.sql:44`, `WellnessFormPublic.jsx:5`, `biomechanics.js:47-51` | unit `scientific/wellness` |

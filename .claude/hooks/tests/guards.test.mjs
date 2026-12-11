@@ -160,6 +160,73 @@ test('El motivo del bloqueo se informa por stderr', () => {
   assert.match(bash('git push origin main').stderr, /main o master/);
 });
 
+// Regresión: entradas que esquivaban la primera versión del guard (revisión independiente).
+const BYPASS_DENY = [
+  'git push origin fe"at:ma"in',
+  "git push origin feat:ma''in",
+  'git push origin feat:ma\\in',
+  'git config push.default upstream',
+  'git config branch.feat.merge refs/heads/main',
+  'git -c push.default=upstream push',
+  'git branch --set-upstream-to=origin/main',
+  'git branch -u origin/master',
+  'gh pr -R o/r merge 3',
+  'gh pr --repo o/r merge 3 --squash',
+  'gh pr -R o/r review 3 --approve',
+  'gh alias set m "pr merge"',
+  'gh extension install alguien/gh-merge',
+  'cat .env*',
+  "cat .en''v",
+  'cat .e?v',
+  'cat < .env',
+];
+const BYPASS_ASK = [
+  'B=main; git push origin feat:$B',
+  'git push origin $(echo feat:main)',
+  'git push origin "feat:${DEST}"',
+  'gh m 3',
+];
+for (const c of BYPASS_DENY) test(`Regresión, bloqueado: ${c}`, () => assert.equal(bash(c).decision, 'deny'));
+for (const c of BYPASS_ASK) test(`Regresión, pide confirmación: ${c}`, () => assert.equal(bash(c).decision, 'ask'));
+test('Regresión: push sin rama cuando la rama actual sigue a main', () => {
+  const res = run(GUARD, { tool_name: 'Bash', tool_input: { command: 'git push' } }, { branch: 'feat/x' });
+  assert.equal(res.decision, 'allow');
+  const tracked = spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } }),
+    env: { ...process.env, GUARD_BRANCH: 'feat/x', GUARD_UPSTREAM: 'origin/main' }, encoding: 'utf8',
+  });
+  assert.equal(tracked.status, 2);
+});
+test('No bloquea trabajo legítimo del dueño ni de la auditoría', () => {
+  assert.equal(bash('git pull --ff-only', { branch: 'main' }).decision, 'allow');
+  assert.equal(bash('git pull', { branch: 'main' }).decision, 'deny');
+  assert.equal(bash('grep -rn service_role src supabase').decision, 'allow');
+  assert.equal(bash('git commit -m "$(cat mensaje.txt)"').decision, 'allow');
+  assert.equal(bash('gh pr list').decision, 'allow');
+});
+test('Regresión de rutas: mayúsculas y symlinks', () => {
+  assert.equal(edit('.ENV').decision, 'deny');
+  assert.equal(edit('Supabase/schema.sql').decision, 'deny');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fieldlab-path-'));
+  fs.mkdirSync(path.join(root, 'supabase'));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.symlinkSync(path.join(root, 'supabase'), path.join(root, 'src', 'x'));
+  const res = spawnSync(process.execPath, [PATH_GUARD], {
+    input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'src/x/schema.sql' } }),
+    env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: 'utf8',
+  });
+  assert.equal(res.status, 2);
+});
+test('Read y Grep: .env bloqueado, .env.example y el resto permitidos', () => {
+  for (const f of ['.env', '.env.staging', '.env.test', 'config/.env.local']) {
+    assert.equal(run(PATH_GUARD, { tool_name: 'Read', tool_input: { file_path: f } }).decision, 'deny', f);
+  }
+  assert.equal(run(PATH_GUARD, { tool_name: 'Grep', tool_input: { path: '.env.production' } }).decision, 'deny');
+  assert.equal(run(PATH_GUARD, { tool_name: 'Read', tool_input: { file_path: '.env.example' } }).decision, 'allow');
+  assert.equal(run(PATH_GUARD, { tool_name: 'Read', tool_input: { file_path: 'src/lib/supabase.js' } }).decision, 'allow');
+  assert.equal(run(PATH_GUARD, { tool_name: 'Grep', tool_input: { pattern: 'x' } }).decision, 'allow');
+});
+
 test('Mutación: si se quita la regla de push a main, la prueba lo detecta', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fieldlab-guard-'));
   const mutated = path.join(tmp, 'fieldlab-guard.mjs');

@@ -39,21 +39,46 @@ const ASK = [
   [/^docs\/KNOWN_DEFECTS\.md$/, 'registro de defectos'],
 ];
 
-export function classify(filePath, projectDir) {
-  if (!filePath) return { deny: 'ruta vacía' };
-  const abs = path.resolve(projectDir, filePath);
-  const rel = path.relative(projectDir, abs).split(path.sep).join('/');
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    return { ask: `${filePath} está fuera del proyecto` };
+// Resuelve symlinks del tramo de la ruta que ya existe (un symlink src/x -> ../supabase
+// no debe esquivar la regla de supabase/). El resto de la ruta se agrega tal cual.
+function realish(p) {
+  let existing = p;
+  const rest = [];
+  while (!fs.existsSync(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) return p;
+    rest.unshift(path.basename(existing));
+    existing = parent;
   }
-  for (const [re, why] of DENY) if (re.test(rel)) return { deny: `${rel}: ${why}` };
-  for (const [re, why] of ASK) if (re.test(rel)) return { ask: `${rel}: ${why}` };
+  try { return path.join(fs.realpathSync(existing), ...rest); } catch { return p; }
+}
+
+// Las reglas no distinguen mayúsculas: en macOS y Windows .ENV es .env.
+function relative(filePath, projectDir) {
+  const root = realish(path.resolve(projectDir));
+  const abs = realish(path.resolve(projectDir, filePath));
+  return path.relative(root, abs).split(path.sep).join('/');
+}
+
+export function classify(filePath, projectDir, { onlySecrets = false } = {}) {
+  if (!filePath) return onlySecrets ? null : { deny: 'ruta vacía' };
+  const rel = relative(filePath, projectDir);
+  const outside = rel.startsWith('..') || path.isAbsolute(rel);
+  const name = outside ? path.basename(filePath) : rel;
+  for (const [re, why] of DENY) {
+    if ((outside ? re === DENY[1][0] : true) && new RegExp(re.source, 'i').test(name)) return { deny: `${name}: ${why}` };
+  }
+  if (onlySecrets) return null;
+  if (outside) return { ask: `${filePath} está fuera del proyecto` };
+  for (const [re, why] of ASK) if (new RegExp(re.source, 'i').test(rel)) return { ask: `${rel}: ${why}` };
   return null;
 }
 
 export function decide(event, projectDir = process.env.CLAUDE_PROJECT_DIR || event.cwd || process.cwd()) {
   const input = event.tool_input || {};
-  return classify(input.file_path || input.notebook_path || input.path || '', projectDir);
+  // Read y Grep solo se controlan por secretos; leer el resto del repositorio es libre.
+  const onlySecrets = event.tool_name === 'Read' || event.tool_name === 'Grep';
+  return classify(input.file_path || input.notebook_path || input.path || '', projectDir, { onlySecrets });
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${fs.realpathSync(process.argv[1])}`).href) {

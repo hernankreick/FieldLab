@@ -366,9 +366,40 @@ function RowHeader() {
 
 // ── Componente principal ─────────────────────────────────────────────────────
 
+// Forma vacía de evaluaciones de referencia: el perfil no usa valores de ejemplo para
+// jugadores reales (DEF-24). Se conserva para el informe PDF, que ya la recibía así.
+const EMPTY_EVAL = { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null };
+
+// Formatea un número o muestra '—' si falta (null, undefined, texto no numérico).
+function fmt(value, digits) {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n.toFixed(digits) : '—';
+}
+
+function ProfileMessage({ onNavigate, title, detail, testId }) {
+  return (
+    <div className="space-y-4" data-testid={testId}>
+      <button
+        onClick={() => onNavigate?.('dashboard')}
+        className="flex items-center gap-1.5 text-sm text-slate-400
+          hover:text-slate-200 mb-3 transition-colors"
+      >
+        <ArrowLeft size={15} />
+        Volver
+      </button>
+      <Card>
+        <div className="text-center py-4" role="status">
+          <p className="text-slate-300 text-sm mb-1">{title}</p>
+          {detail && <p className="text-slate-500 text-xs leading-relaxed">{detail}</p>}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function PlayerProfile({ initialId, onNavigate }) {
   const { coach } = useAuth();
-  const { players: sbPlayers } = usePlayers();
+  const { players: sbPlayers, error: playersError, ready: playersReady } = usePlayers();
 
   // initialId is either a UUID (from Dashboard with Supabase loaded)
   // or a numeric string (from Dashboard with static fallback)
@@ -382,25 +413,23 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   // UUID for all Supabase queries — available immediately for UUID initialId
   const supabasePlayerId = isUUID ? String(initialId) : (sbPlayer?.id ?? null);
 
-  // Static player — provides eval reference values, sport/category/sex, localStorage key
-  const player = (() => {
-    if (sbPlayer?.name) {
-      const match = PLAYERS.find(p => p.name === sbPlayer.name);
-      if (match) return match;
-      // Supabase player with no static counterpart — no eval reference data
-      return {
-        id: sbPlayer.id, name: sbPlayer.name, position: sbPlayer.position ?? '',
-        eval: { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null },
-      };
-    }
-    if (!isUUID) return PLAYERS.find(p => p.id === Number(initialId)) ?? PLAYERS[0];
-    return PLAYERS[0];
-  })();
+  // Solo datos del plantel real. Mientras el plantel carga, o si el jugador no está,
+  // no se muestra ningún jugador de ejemplo (DEF-24).
+  const player = sbPlayer
+    ? { id: sbPlayer.id, name: sbPlayer.name, position: sbPlayer.position ?? '', eval: EMPTY_EVAL }
+    : null;
+  const profileState = player ? 'ready'
+    : playersError ? 'error'
+    : playersReady ? 'not-found'
+    : 'loading';
 
   const [activeTab,       setActiveTab]       = useState('wellness');
   const [latestWellness,  setLatestWellness]  = useState(null);
   const [wellnessHistory, setWellnessHistory] = useState([]);
   const [playerEvals,     setPlayerEvals]     = useState([]);
+  // 'loading' | 'ready' | 'error' para wellness + cargas, y para evaluaciones
+  const [dataState,       setDataState]       = useState('loading');
+  const [evalState,       setEvalState]       = useState('loading');
   const [playerLoads,     setPlayerLoads]     = useState(
     Array.from({ length: 28 }, (_, i) => ({
       date: new Date(Date.now() - (27 - i) * 86_400_000).toISOString().split('T')[0],
@@ -422,6 +451,9 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   // Supabase wellness + loads; localStorage para jump evals (pendiente migración)
   useEffect(() => {
     if (!supabasePlayerId) return;
+    // Evita que una respuesta tardía se aplique después de desmontar o cambiar de jugador.
+    let cancelled = false;
+    let loadedOnce = false;
 
     async function loadData() {
       const today = new Date();
@@ -429,17 +461,32 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       since.setDate(today.getDate() - 27);
       const sinceStr = since.toISOString().split('T')[0];
 
-      const [wellData, { data: loadsRaw }] = await Promise.all([
-        getWellness(supabasePlayerId, 7).catch(() => []),
-        supabase
-          .from('loads')
-          .select('date, value')
-          .eq('player_id', supabasePlayerId)
-          .gte('date', sinceStr)
-          .gt('value', 0)
-          .order('date', { ascending: true })
-          .catch(() => ({ data: [] })),
-      ]);
+      // DEF-19: el query builder de supabase-js no tiene .catch(); los errores se leen
+      // de { error } y las excepciones se capturan con try/catch.
+      let wellData;
+      let loadsRaw;
+      try {
+        const [wellResult, loadsResult] = await Promise.all([
+          getWellness(supabasePlayerId, 7),
+          supabase
+            .from('loads')
+            .select('date, value')
+            .eq('player_id', supabasePlayerId)
+            .gte('date', sinceStr)
+            .gt('value', 0)
+            .order('date', { ascending: true }),
+        ]);
+        if (loadsResult.error) throw loadsResult.error;
+        wellData = wellResult ?? [];
+        loadsRaw = loadsResult.data ?? [];
+      } catch {
+        // Si falla la primera lectura se informa el error; si falla una actualización
+        // periódica se conservan los últimos datos leídos.
+        if (!cancelled && !loadedOnce) setDataState('error');
+        return;
+      }
+      if (cancelled) return;
+      loadedOnce = true;
 
       setLatestWellness(wellData[0] ?? null);
       setWellnessHistory(wellData);
@@ -457,19 +504,21 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           return { date, load: byDate[date] ?? 0 };
         })
       );
-
+      setDataState('ready');
     }
 
     loadData();
     const iv = setInterval(loadData, 30_000);
-    return () => clearInterval(iv);
-  }, [supabasePlayerId, player.id]);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, [supabasePlayerId]);
 
   // Supabase evaluations — re-runs as soon as supabasePlayerId is resolved
   useEffect(() => {
     if (!supabasePlayerId) return;
+    let cancelled = false;
     getEvaluations(supabasePlayerId)
       .then(evals => {
+        if (cancelled) return;
         const lastMob = evals?.find(e => e.type === 'mobility');
         if (lastMob) {
           setLastSaved(lastMob.date);
@@ -491,8 +540,10 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           .filter(e => e.type === 'jump' && e.data)
           .map(e => ({ type: 'jump', date: e.date, ...e.data }));
         setPlayerEvals(jumps);
+        setEvalState('ready');
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setEvalState('error'); });
+    return () => { cancelled = true; };
   }, [supabasePlayerId]);
 
   async function handleSaveMobility() {
@@ -527,12 +578,38 @@ export default function PlayerProfile({ initialId, onNavigate }) {
     setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
   }
 
+  if (profileState === 'loading') {
+    return <ProfileMessage onNavigate={onNavigate} testId="profile-loading" title="Cargando jugador..." />;
+  }
+  if (profileState === 'error') {
+    return (
+      <ProfileMessage
+        onNavigate={onNavigate}
+        testId="profile-error"
+        title="No se pudo cargar el jugador"
+        detail="Revisá la conexión y volvé a abrir el perfil."
+      />
+    );
+  }
+  if (profileState === 'not-found') {
+    return (
+      <ProfileMessage
+        onNavigate={onNavigate}
+        testId="profile-not-found"
+        title="Jugador no encontrado"
+        detail="El jugador no está en el plantel del equipo activo."
+      />
+    );
+  }
+
   // Derivados de carga
   const todayW        = latestWellness && isToday(latestWellness.timestamp) ? latestWellness : null;
   const hasRealLoads  = playerLoads.some(d => d.load > 0);
   const acwrCalc      = hasRealLoads ? calcACWR(playerLoads.map(d => d.load)) : null;
-  const displayAcwr   = acwrCalc ? acwrCalc.ratio : player.acwr;
-  const risk          = playerRisk(player, latestWellness);
+  // Sin cargas registradas no hay ACWR: no se usa un valor de referencia (DEF-24).
+  const displayAcwr   = dataState === 'ready' && acwrCalc && Number.isFinite(acwrCalc.ratio) ? acwrCalc.ratio : null;
+  const hasRiskData   = displayAcwr !== null || Boolean(todayW);
+  const risk          = playerRisk({ acwr: displayAcwr, lsi: null }, latestWellness);
   const sessionCount  = playerLoads.filter(d => d.load > 0).length;
 
   const wellnessChartData = [...wellnessHistory].reverse().map(r => ({
@@ -582,23 +659,35 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-100">{player.name}</h1>
-            <p className="text-sm text-slate-400">{player.position} · {player.sport}</p>
+            <p className="text-sm text-slate-400">{[player.position, player.sport].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
-            <StatusBadge
-              status={risk}
-              label={risk === 'safe' ? 'Apto' : risk === 'warning' ? 'Alerta' : 'Riesgo'}
-            />
+            {hasRiskData && (
+              <StatusBadge
+                status={risk}
+                label={risk === 'safe' ? 'Apto' : risk === 'warning' ? 'Alerta' : 'Riesgo'}
+              />
+            )}
             <ReportButton type="player" player={player} variant="icon" />
           </div>
         </div>
 
-        <div className="mt-2 flex items-center gap-2">
-          <span className="text-sm font-data font-semibold" style={{ color: acwrColor(displayAcwr) }}>
-            ACWR {displayAcwr.toFixed(2)}
-          </span>
-          <span className="text-slate-600 text-xs">·</span>
-          <span className="text-xs text-slate-500">{acwrZone(displayAcwr)}</span>
+        <div className="mt-2 flex items-center gap-2" data-testid="profile-acwr">
+          {displayAcwr !== null ? (
+            <>
+              <span className="text-sm font-data font-semibold" style={{ color: acwrColor(displayAcwr) }}>
+                ACWR {displayAcwr.toFixed(2)}
+              </span>
+              <span className="text-slate-600 text-xs">·</span>
+              <span className="text-xs text-slate-500">{acwrZone(displayAcwr)}</span>
+            </>
+          ) : (
+            <span className="text-xs text-slate-500">
+              {dataState === 'loading' ? 'ACWR: cargando...'
+                : dataState === 'error' ? 'ACWR no disponible: no se pudieron cargar las cargas'
+                : 'ACWR sin datos: no hay sesiones registradas en 28 días'}
+            </span>
+          )}
         </div>
       </div>
 
@@ -631,7 +720,13 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       {activeTab === 'wellness' && (
         <>
           <Card title="Hoy" icon={Heart}>
-            {todayW ? (
+            {dataState !== 'ready' ? (
+              <div className="text-center py-4" role="status">
+                <p className="text-slate-400 text-sm">
+                  {dataState === 'loading' ? 'Cargando wellness...' : 'No se pudo cargar el wellness'}
+                </p>
+              </div>
+            ) : todayW ? (
               <>
                 <div className="grid grid-cols-2 gap-3 mb-4">
                   {HOOPER_META.map(({ key, label, emoji }) => (
@@ -755,10 +850,20 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       {activeTab === 'carga' && (
         <>
           <Card title="ACWR" icon={Zap}>
-            <AcwrBar value={displayAcwr} />
-            <div className="flex justify-center mt-1 mb-4">
-              <StatusBadge status={acwrSt(displayAcwr)} label={acwrZone(displayAcwr)} />
-            </div>
+            {displayAcwr !== null ? (
+              <>
+                <AcwrBar value={displayAcwr} />
+                <div className="flex justify-center mt-1 mb-4">
+                  <StatusBadge status={acwrSt(displayAcwr)} label={acwrZone(displayAcwr)} />
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-slate-400 text-center py-3" role="status">
+                {dataState === 'loading' ? 'Cargando cargas...'
+                  : dataState === 'error' ? 'No se pudieron cargar las cargas'
+                  : 'Sin datos de ACWR'}
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-background rounded-xl p-3 border border-white/5">
@@ -777,13 +882,14 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               </div>
             </div>
 
-            {!hasRealLoads && (
+            {dataState === 'ready' && !hasRealLoads && (
               <p className="text-xs text-slate-600 text-center mt-3">
-                Sin sesiones registradas — mostrando ACWR de referencia
+                Sin sesiones registradas en los últimos 28 días
               </p>
             )}
           </Card>
 
+          {dataState === 'ready' && (
           <Card title={`Carga diaria · últimas 2 semanas · ${sessionCount} sesiones en 28d`} icon={Activity}>
             <ResponsiveContainer width="100%" height={155}>
               <AreaChart data={loadChartData} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
@@ -801,6 +907,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               </AreaChart>
             </ResponsiveContainer>
           </Card>
+          )}
         </>
       )}
 
@@ -809,6 +916,13 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       {/* ══════════════════════════════════════════════════════════════════ */}
       {activeTab === 'evaluaciones' && (
         <>
+          {evalState !== 'ready' && (
+            <Card>
+              <p className="text-sm text-slate-400 text-center py-2" role="status">
+                {evalState === 'loading' ? 'Cargando evaluaciones...' : 'No se pudieron cargar las evaluaciones'}
+              </p>
+            </Card>
+          )}
           <Card title="Salto" icon={ClipboardList}>
             {(realSJ || realCMJ) && (
               <div className="mb-3 px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
@@ -823,35 +937,35 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <ResultCard
                 label={realSJ ? 'SJ altura ✓' : 'SJ altura'}
-                value={(realSJ?.height ?? ev.sj.height).toFixed(1)} unit="cm"
-                status={getMetricStatus('sj', realSJ?.height ?? ev.sj.height, player.sport, player.category, player.sex)}
+                value={fmt(realSJ?.height, 1)} unit={realSJ ? 'cm' : ''}
+                status={realSJ ? getMetricStatus('sj', realSJ.height, player.sport, player.category, player.sex) : null}
               />
               <ResultCard
                 label={realSJ ? 'SJ potencia ✓' : 'SJ potencia'}
-                value={Math.round(realSJ?.power ?? ev.sj.power)} unit="W"
-                status="neutral"
+                value={fmt(realSJ?.power, 0)} unit={realSJ ? 'W' : ''}
+                status={realSJ ? 'neutral' : null}
               />
               <ResultCard
                 label={realCMJ ? 'CMJ altura ✓' : 'CMJ altura'}
-                value={(realCMJ?.height ?? ev.cmj.height).toFixed(1)} unit="cm"
-                status={getMetricStatus('cmj', realCMJ?.height ?? ev.cmj.height, player.sport, player.category, player.sex)}
+                value={fmt(realCMJ?.height, 1)} unit={realCMJ ? 'cm' : ''}
+                status={realCMJ ? getMetricStatus('cmj', realCMJ.height, player.sport, player.category, player.sex) : null}
               />
               <ResultCard
                 label={realCMJ ? 'CMJ potencia ✓' : 'CMJ potencia'}
-                value={Math.round(realCMJ?.power ?? ev.cmj.power)} unit="W"
-                status="neutral"
+                value={fmt(realCMJ?.power, 0)} unit={realCMJ ? 'W' : ''}
+                status={realCMJ ? 'neutral' : null}
               />
               <ResultCard
                 label="IUE"
-                value={iueHeight.toFixed(1)} unit="%"
-                status={iueHeight >= 10 && iueHeight <= 15 ? 'safe' : 'warning'}
+                value={fmt(iueHeight, 1)} unit={iueHeight !== null ? '%' : ''}
+                status={iueHeight === null ? null : iueHeight >= 10 && iueHeight <= 15 ? 'safe' : 'warning'}
                 sub="Normal 10–15%"
                 className="col-span-2"
               />
               <ResultCard
                 label="Drop Jump RSI"
-                value={ev.dj.rsi.toFixed(2)}
-                status={getMetricStatus('rsi', ev.dj.rsi, player.sport, player.category, player.sex)}
+                value="—"
+                status={null}
                 sub="≥ 2.0 élite · ≥ 1.5 aceptable"
                 className="col-span-2"
               />
@@ -872,7 +986,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
                       <div>
                         <span className="text-sm font-data font-bold"
                           style={{ color: heightColor(e.height) }}>
-                          {e.height.toFixed(1)}
+                          {fmt(e.height, 1)}
                         </span>
                         <span className="text-[10px] text-slate-500 ml-0.5">cm</span>
                       </div>
@@ -893,8 +1007,8 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <ResultCard
                 label="Sprint 10m"
-                value={sprint10Time.toFixed(2)} unit="s"
-                status={getMetricStatus('sprint10', sprint10Time, player.sport, player.category, player.sex)}
+                value={fmt(sprint10Time, 2)} unit={sprint10Time !== null ? 's' : ''}
+                status={sprint10Time !== null ? getMetricStatus('sprint10', sprint10Time, player.sport, player.category, player.sex) : null}
               />
               <ResultCard
                 label="Sprint 20m"
@@ -904,13 +1018,13 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               />
               <ResultCard
                 label="Sprint 30m"
-                value={sprint30Time.toFixed(2)} unit="s"
-                status={getMetricStatus('sprint30', sprint30Time, player.sport, player.category, player.sex)}
+                value={fmt(sprint30Time, 2)} unit={sprint30Time !== null ? 's' : ''}
+                status={sprint30Time !== null ? getMetricStatus('sprint30', sprint30Time, player.sport, player.category, player.sex) : null}
               />
               <ResultCard
                 label="Top Speed"
-                value={topSpeedVal.toFixed(1)} unit="m/s"
-                status="neutral"
+                value={fmt(topSpeedVal, 1)} unit={topSpeedVal !== null ? 'm/s' : ''}
+                status={topSpeedVal !== null ? 'neutral' : null}
                 className="col-span-2"
               />
             </div>
@@ -920,17 +1034,17 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2 bg-background rounded-xl p-3 border border-white/5">
                 <p className="text-xs text-slate-500 mb-1 uppercase tracking-wider font-semibold">Test</p>
-                <p className="text-base font-semibold text-slate-200">{ev.resistance.test}</p>
+                <p className="text-base font-semibold text-slate-200">Sin registro</p>
               </div>
               <ResultCard
                 label="VO₂ máx"
-                value={ev.resistance.vo2max.toFixed(1)} unit="ml/kg/min"
-                status={getMetricStatus('vo2max', ev.resistance.vo2max, player.sport, player.category, player.sex)}
+                value="—"
+                status={null}
               />
               <ResultCard
                 label="VAM"
-                value={ev.resistance.vam.toFixed(1)} unit="km/h"
-                status="neutral"
+                value="—"
+                status={null}
               />
             </div>
           </Card>
@@ -938,16 +1052,16 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           <Card title="LSI — Simetría de carga" icon={ClipboardList}>
             <ResultCard
               label="Asimetría"
-              value={ev.lsiPct.toFixed(1)} unit="%"
-              status={getMetricStatus('lsi', ev.lsiPct, player.sport, player.category, player.sex)}
+              value="—"
+              status={null}
               sub="< 8% óptimo · 8–15% monitorear · > 15% riesgo"
             />
           </Card>
 
           <p className="text-xs text-slate-600 text-center pb-2">
             {(realSJ || realCMJ)
-              ? '✓ indica datos registrados con cámara · resto son valores de referencia'
-              : 'Valores de referencia · usá Análisis de Salto para registrar datos reales'
+              ? '✓ indica datos registrados con cámara · "—" indica que no hay registro'
+              : 'Sin registros · usá Análisis de Salto para registrar datos reales'
             }
           </p>
         </>

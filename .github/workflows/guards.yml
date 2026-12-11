@@ -1,0 +1,31 @@
+name: guards
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    name: Pruebas de hooks y permisos de agentes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pruebas de los hooks
+        run: node --test ".claude/hooks/tests/*.test.mjs"
+      - name: settings.json es JSON válido
+        run: node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8')); console.log('settings.json OK')"
+      - name: Agentes con frontmatter y herramientas declaradas
+        run: |
+          for f in .claude/agents/fieldlab-*.md; do
+            head -1 "$f" | grep -qx -- '---' || { echo "$f sin frontmatter"; exit 1; }
+            grep -q '^name: ' "$f" || { echo "$f sin name"; exit 1; }
+            grep -q '^tools: ' "$f" || { echo "$f sin tools"; exit 1; }
+          done
+          ! grep -lE '^tools:.*\b(Edit|Write)\b' .claude/agents/fieldlab-ui-lead.md .claude/agents/fieldlab-ui-verifier.md .claude/agents/fieldlab-pr-shipper.md
+          echo "agentes OK"

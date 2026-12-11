@@ -193,6 +193,10 @@ class DemoQuery {
   }
 
   async execute() {
+    // Registro de lecturas para las pruebas (por ejemplo, comprobar que un refresco periódico se detuvo).
+    if (this.op === 'select') {
+      try { (window.__fieldlabDemoReads ||= []).push(this.table); } catch { /* sin window */ }
+    }
     const scenario = getScenario();
     const delay = SCENARIO_DELAY_MS[scenario] ?? 120;
     await new Promise(res => setTimeout(res, delay));

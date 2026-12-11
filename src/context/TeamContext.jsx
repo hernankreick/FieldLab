@@ -12,6 +12,8 @@ const TeamContext = createContext(null);
 export function TeamProvider({ children }) {
   const { coach } = useAuth();
   const [teams, setTeams] = useState(DEFAULT_TEAMS);
+  // true cuando terminó la lectura de equipos del servidor (con o sin éxito).
+  const [teamsLoaded, setTeamsLoaded] = useState(false);
   const [activeTeamId, setActiveTeamId] = useState(
     () => localStorage.getItem('fieldlab_active_team') ?? DEFAULT_TEAMS[0].id
   );
@@ -27,7 +29,8 @@ export function TeamProvider({ children }) {
           );
         }
       })
-      .catch(() => { /* keep DEFAULT_TEAMS */ });
+      .catch(() => { /* keep DEFAULT_TEAMS */ })
+      .finally(() => setTeamsLoaded(true));
   }, [coach?.id]);
 
   const activeTeam = teams.find(t => t.id === activeTeamId) ?? teams[0];
@@ -60,7 +63,7 @@ export function TeamProvider({ children }) {
   }
 
   return (
-    <TeamContext.Provider value={{ teams, activeTeam, switchTeam, addTeam, removeTeam }}>
+    <TeamContext.Provider value={{ teams, activeTeam, teamsLoaded, switchTeam, addTeam, removeTeam }}>
       {children}
     </TeamContext.Provider>
   );

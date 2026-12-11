@@ -399,7 +399,7 @@ function ProfileMessage({ onNavigate, title, detail, testId }) {
 
 export default function PlayerProfile({ initialId, onNavigate }) {
   const { coach } = useAuth();
-  const { players: sbPlayers, error: playersError, ready: playersReady } = usePlayers();
+  const { players: sbPlayers, error: playersError, ready: playersReady, noTeam } = usePlayers();
 
   // initialId is either a UUID (from Dashboard with Supabase loaded)
   // or a numeric string (from Dashboard with static fallback)
@@ -420,8 +420,12 @@ export default function PlayerProfile({ initialId, onNavigate }) {
     : null;
   const profileState = player ? 'ready'
     : playersError ? 'error'
+    : noTeam ? 'no-team'
     : playersReady ? 'not-found'
     : 'loading';
+  // Las lecturas de wellness, cargas y evaluaciones (y su refresco cada 30 s) solo corren
+  // mientras el jugador está en el plantel activo.
+  const dataPlayerId = profileState === 'ready' ? supabasePlayerId : null;
 
   const [activeTab,       setActiveTab]       = useState('wellness');
   const [latestWellness,  setLatestWellness]  = useState(null);
@@ -450,7 +454,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
 
   // Supabase wellness + loads; localStorage para jump evals (pendiente migración)
   useEffect(() => {
-    if (!supabasePlayerId) return;
+    if (!dataPlayerId) return undefined;
     // Evita que una respuesta tardía se aplique después de desmontar o cambiar de jugador.
     let cancelled = false;
     let loadedOnce = false;
@@ -467,11 +471,11 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       let loadsRaw;
       try {
         const [wellResult, loadsResult] = await Promise.all([
-          getWellness(supabasePlayerId, 7),
+          getWellness(dataPlayerId, 7),
           supabase
             .from('loads')
             .select('date, value')
-            .eq('player_id', supabasePlayerId)
+            .eq('player_id', dataPlayerId)
             .gte('date', sinceStr)
             .gt('value', 0)
             .order('date', { ascending: true }),
@@ -510,13 +514,13 @@ export default function PlayerProfile({ initialId, onNavigate }) {
     loadData();
     const iv = setInterval(loadData, 30_000);
     return () => { cancelled = true; clearInterval(iv); };
-  }, [supabasePlayerId]);
+  }, [dataPlayerId]);
 
   // Supabase evaluations — re-runs as soon as supabasePlayerId is resolved
   useEffect(() => {
-    if (!supabasePlayerId) return;
+    if (!dataPlayerId) return undefined;
     let cancelled = false;
-    getEvaluations(supabasePlayerId)
+    getEvaluations(dataPlayerId)
       .then(evals => {
         if (cancelled) return;
         const lastMob = evals?.find(e => e.type === 'mobility');
@@ -544,7 +548,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       })
       .catch(() => { if (!cancelled) setEvalState('error'); });
     return () => { cancelled = true; };
-  }, [supabasePlayerId]);
+  }, [dataPlayerId]);
 
   async function handleSaveMobility() {
     setSaving(true);
@@ -588,6 +592,16 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         testId="profile-error"
         title="No se pudo cargar el jugador"
         detail="Revisá la conexión y volvé a abrir el perfil."
+      />
+    );
+  }
+  if (profileState === 'no-team') {
+    return (
+      <ProfileMessage
+        onNavigate={onNavigate}
+        testId="profile-no-team"
+        title="Sin equipo cargado"
+        detail="No se encontró un equipo del servidor para este entrenador. Creá o seleccioná un equipo y volvé a abrir el perfil."
       />
     );
   }

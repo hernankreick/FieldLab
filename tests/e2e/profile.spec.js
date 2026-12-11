@@ -16,29 +16,40 @@ async function clickPlayer(page, p) {
   const row = page.locator('main button', { hasText: p.name }).last();
   // El banner de la demo y la barra inferior son fijos: se centra la fila antes del toque.
   await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  // Lo que se mida desde acá corresponde al perfil (el Dashboard tiene su propio defecto, DEF-04).
+  await page.evaluate(() => window.__mockSeen.clear());
   await row.click();
 }
 
 async function openProfile(page, p = player, query = '') {
   await openApp(page, query);
-  await page.waitForTimeout(1000);
   await clickPlayer(page, p);
 }
 
-async function mockNamesSeen(page, samples = 20) {
-  const seen = new Set();
-  for (let i = 0; i < samples; i += 1) {
-    const text = await page.locator('body').innerText();
-    MOCK_NAMES.filter(n => text.includes(n)).forEach(n => seen.add(n));
-    await page.waitForTimeout(100);
-  }
-  return [...seen];
+// Observa el DOM durante toda la prueba (sin muestreos con esperas fijas): registra cada
+// nombre de ejemplo que llegue a mostrarse y cada encabezado h1 de main.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(names => {
+    window.__mockSeen = new Set();
+    window.__h1Seen = new Set();
+    const scan = () => {
+      const text = document.body ? document.body.textContent : '';
+      names.forEach(n => { if (text.includes(n)) window.__mockSeen.add(n); });
+      document.querySelectorAll('main h1').forEach(h => window.__h1Seen.add(h.textContent.trim()));
+    };
+    new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
+  }, MOCK_NAMES);
+});
+
+async function mockNamesSeen(page) {
+  return page.evaluate(() => [...window.__mockSeen]);
 }
 
 async function openAllTabs(page) {
   for (const tab of TABS) {
-    await page.locator('main').getByRole('button', { name: tab, exact: true }).click();
-    await page.waitForTimeout(300);
+    const btn = page.locator('main').getByRole('button', { name: tab, exact: true });
+    await btn.click();
+    await expect(btn).toHaveClass(/bg-accent/);
   }
 }
 
@@ -52,7 +63,6 @@ test('DEF-24: el perfil de un jugador real se abre, recorre sus pestañas y no r
   await expect(page.locator('main h1').first()).toHaveText(player.name);
   await expect(page.getByTestId('profile-acwr')).toContainText(/ACWR \d+\.\d{2}/);
   await openAllTabs(page);
-  await page.waitForTimeout(1500);
   await expect(page.getByText(/Error de renderizado/)).toHaveCount(0);
   await expect(page.locator('main h1').first()).toHaveText(player.name);
   expect(errors).toEqual([]);
@@ -65,22 +75,20 @@ test('DEF-24: el perfil nunca muestra la identidad de un jugador de ejemplo', as
 
 test('DEF-24: mientras el plantel carga se muestra un estado de carga, no un jugador de ejemplo', async ({ page }) => {
   await openApp(page, '?escenario=lento');
-  await page.waitForTimeout(500);
   await clickPlayer(page, player);
   await expect(page.getByTestId('profile-loading')).toBeVisible();
-  expect(await mockNamesSeen(page, 10)).toEqual([]);
+  expect(await mockNamesSeen(page)).toEqual([]);
   await expect(page.locator('main h1').first()).toHaveText(player.name, { timeout: 15000 });
 });
 
 test('DEF-24: con error de lectura el perfil muestra el error, sin jugador de ejemplo ni caída', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);
-  await page.waitForTimeout(1000);
   await expect(page.locator('main').getByText(player.name).first()).toBeVisible();
   await setDemoKeys(page, { fieldlab_demo_scenario: 'error-lectura' });
   await clickPlayer(page, player);
   await expect(page.getByTestId('profile-error')).toBeVisible();
-  expect(await mockNamesSeen(page, 5)).toEqual([]);
+  expect(await mockNamesSeen(page)).toEqual([]);
   await expect(page.getByText(/Error de renderizado/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -88,7 +96,6 @@ test('DEF-24: con error de lectura el perfil muestra el error, sin jugador de ej
 test('DEF-19: si fallan wellness y cargas se informa el error y no se muestran como vacíos', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);
-  await page.waitForTimeout(1000);
   await expect(page.locator('main').getByText(player.name).first()).toBeVisible();
   await setDemoKeys(page, { fieldlab_demo_fail_tables: 'loads,wellness' });
   await clickPlayer(page, player);
@@ -104,7 +111,6 @@ test('DEF-19: si fallan wellness y cargas se informa el error y no se muestran c
 test('DEF-19: si fallan las evaluaciones se informa el error en su pestaña', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);
-  await page.waitForTimeout(1000);
   await expect(page.locator('main').getByText(player.name).first()).toBeVisible();
   await setDemoKeys(page, { fieldlab_demo_fail_tables: 'evaluations' });
   await clickPlayer(page, player);
@@ -117,7 +123,6 @@ test('DEF-19: el perfil carga wellness y cargas sin errores de JavaScript', asyn
   const errors = collectErrors(page);
   await openProfile(page);
   await expect(page.getByTestId('profile-acwr')).toContainText(/ACWR \d+\.\d{2}/);
-  await page.waitForTimeout(1500);
   expect(errors).toEqual([]);
 });
 
@@ -132,7 +137,6 @@ test('DEF-24: un jugador sin registros muestra estados vacíos, sin valores de r
   }, empty);
   await page.reload();
   await page.getByTestId('demo-banner').waitFor();
-  await page.waitForTimeout(1000);
   await clickPlayer(page, empty);
   await expect(page.locator('main h1').first()).toHaveText(empty.name);
   await expect(page.getByTestId('profile-acwr')).toContainText('no hay sesiones registradas');
@@ -155,7 +159,7 @@ test('DEF-24: al cambiar a un equipo donde el jugador no está, se informa "Juga
   await page.getByRole('button', { name: FEMENINO.name }).click();
   await expect(page.getByTestId('profile-not-found')).toBeVisible();
   await expect(page.locator('main').getByText(player.name)).toHaveCount(0);
-  expect(await mockNamesSeen(page, 5)).toEqual([]);
+  expect(await mockNamesSeen(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -165,15 +169,12 @@ test('DEF-24: al pasar de un jugador a otro no quedan datos del anterior', async
   await expect(page.locator('main h1').first()).toHaveText(player.name);
   await setDemoKeys(page, { fieldlab_demo_scenario: 'lento' });
   await page.locator('main').getByRole('button', { name: 'Volver' }).click();
+  await expect(page.locator('main h1', { hasText: player.name })).toHaveCount(0);
+  await page.evaluate(() => window.__h1Seen.clear());
   await clickPlayer(page, other);
-  // Mientras el perfil nuevo carga, el encabezado nunca muestra al jugador anterior.
-  const headings = new Set();
-  for (let i = 0; i < 15; i += 1) {
-    (await page.locator('main h1').allInnerTexts()).forEach(t => headings.add(t.trim()));
-    await page.waitForTimeout(200);
-  }
-  expect([...headings]).not.toContain(player.name);
   await expect(page.locator('main h1').first()).toHaveText(other.name, { timeout: 15000 });
+  // Desde que se abrió el perfil nuevo, el encabezado nunca mostró al jugador anterior.
+  expect(await page.evaluate(() => [...window.__h1Seen])).not.toContain(player.name);
   expect(errors).toEqual([]);
 });
 
@@ -192,3 +193,44 @@ for (const width of WIDTHS) {
     });
   });
 }
+
+// Observaciones del CTO sobre el PR #3.
+
+test('sin equipo del servidor el perfil informa la situación en vez de quedar cargando', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+  // La lectura de equipos falla: la app queda con los equipos por defecto (no son del servidor).
+  await setDemoKeys(page, { fieldlab_demo_fail_tables: 'teams' });
+  await page.reload();
+  await page.getByTestId('demo-banner').waitFor();
+  const row = page.locator('main button').filter({ hasText: new RegExp(MOCK_NAMES.join('|')) }).first();
+  await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await row.click();
+  // Antes de la corrección quedaba en "Cargando jugador..." indefinidamente.
+  await expect(page.getByTestId('profile-loading')).toHaveCount(0, { timeout: 10000 });
+  await expect(page.getByTestId('profile-no-team')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('con "Jugador no encontrado" se detiene el refresco periódico de 30 s', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.clock.install();
+  await openProfile(page);
+  await expect(page.locator('main h1').first()).toHaveText(player.name);
+  await expect(page.getByTestId('profile-acwr')).toContainText(/ACWR \d+\.\d{2}/);
+  const reads = () => page.evaluate(() => (window.__fieldlabDemoReads || []).filter(t => t === 'loads').length);
+  // Control positivo: con el jugador presente, el refresco vuelve a leer las cargas.
+  const first = await reads();
+  await page.clock.fastForward('00:31');
+  await expect.poll(reads).toBeGreaterThan(first);
+  // Al cambiar a un equipo donde el jugador no está, el refresco se detiene.
+  await page.getByRole('button', { name: /Primera \(demo\)/ }).first().click();
+  await page.getByRole('button', { name: FEMENINO.name }).click();
+  await expect(page.getByTestId('profile-not-found')).toBeVisible();
+  const before = await reads();
+  await page.clock.fastForward('01:05');
+  await page.clock.fastForward('01:05');
+  await expect(page.getByTestId('profile-not-found')).toBeVisible();
+  expect(await reads()).toBe(before);
+  expect(errors).toEqual([]);
+});

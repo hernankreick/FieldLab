@@ -93,3 +93,21 @@ proyecto de Vercel separado con `npm run build:demo` y salida `dist-demo`, sin
 variables de Supabase), que necesita autorización explícita del dueño.
 La demo **nunca** debe servirse desde el mismo origen que producción: «Restablecer datos de la
 demo» borra las claves `fieldlab_*` de localStorage de ese origen.
+
+## Publicación permanente (rama demo-validation, proyecto FieldLab Demo)
+
+Esta rama existe solo para publicar la demo en un proyecto de Vercel independiente.
+**Nunca se fusiona en main** (su vercel.json omitiría los builds de producción).
+
+- `vercel.json` fuerza `npm ci`, `npm run build:demo:vercel` y la salida `dist-demo`,
+  aunque el proyecto esté mal configurado en el panel.
+- `scripts/vercel-demo-guard.mjs` corre antes del build y falla si hay variables de
+  Supabase o si la rama no es demo-validation. `build:demo` incluye el verificador de
+  aislamiento: si falla, no se publica nada.
+- `scripts/vercel-demo-ignore.mjs` (Ignored Build Step) construye solo demo-validation en
+  un proyecto sin variables de Supabase. En el proyecto de producción la rama se omite,
+  así que no genera Previews normales.
+- `.github/workflows/demo-publicada.yml` verifica el sitio publicado (bundle, cabeceras y
+  red, en Chromium y WebKit) cada vez que Vercel termina un despliegue, usando la URL de
+  `demo/deploy-url.txt`.
+- Para actualizar la demo: fusionar en esta rama la rama del PR que se quiere mostrar.

@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "dev:demo": "vite --mode demo",
     "build:demo": "vite build --mode demo && node scripts/check-demo-isolation.mjs dist-demo",
+    "build:demo:vercel": "node scripts/vercel-demo-guard.mjs && npm run build:demo",
     "preview:demo": "vite preview --mode demo --host 127.0.0.1 --port 4174 --strictPort",
     "test:unit": "node --test \"tests/unit/**/*.test.mjs\"",
     "test:isolation": "node scripts/check-demo-isolation.mjs --self-test",

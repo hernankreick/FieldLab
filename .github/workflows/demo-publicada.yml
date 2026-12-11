@@ -1,0 +1,39 @@
+name: Demo publicada
+
+# Se ejecuta cuando Vercel informa a GitHub que terminó un despliegue de demo-validation.
+# Verifica el sitio REALMENTE publicado: bundle descargado, cabeceras y red (Chromium y
+# WebKit). No necesita token de Vercel. La URL estable se lee de demo/deploy-url.txt.
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - name: URL de la demo
+        id: url
+        run: |
+          url="$(tr -d '[:space:]' < demo/deploy-url.txt 2>/dev/null || true)"
+          if [ -z "$url" ]; then
+            echo "demo/deploy-url.txt vacío: todavía no se registró la URL estable. No se verifica." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.url.outputs.url != ''
+        with:
+          node-version: 22
+      - if: steps.url.outputs.url != ''
+        run: npm ci
+      - if: steps.url.outputs.url != ''
+        run: npx playwright install --with-deps chromium webkit
+      - name: Verificar el sitio publicado
+        if: steps.url.outputs.url != ''
+        run: node scripts/verificar-sitio-publicado.mjs "${{ steps.url.outputs.url }}" .

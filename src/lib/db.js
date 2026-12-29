@@ -56,7 +56,8 @@ function mapWellness(r) {
     ...r,
     score:       r.score ?? r.composite ?? 0,
     timestamp:   r.date ? new Date(r.date + 'T12:00:00').getTime() : Date.now(),
-    activeZones: r.active_zones ?? {},
+    soreness:    r.muscle_pain,
+    activeZones: Object.fromEntries((r.zones ?? '').split(',').filter(Boolean).map(z => [z, 'alto'])),
   };
 }
 
@@ -120,6 +121,7 @@ export async function saveWellness(entry) {
 export async function saveWellnessPublic(entry) {
   const { error } = await supabase.from('wellness').insert(entry);
   if (error && error.code !== '23505') throw error;
+  return { duplicate: error?.code === '23505' };
 }
 
 // EVALUATIONS

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
-import { saveWellness, getPlayerWithCoach, getTeamRosterPublic } from '../lib/db';
+import { saveWellnessPublic, getPlayerWithCoach, getTeamRosterPublic } from '../lib/db';
 
 const SLEEP = [
   { v: 1, e: '😴', l: 'Pésimo'    },
@@ -125,6 +125,8 @@ export default function HooperQR({ teamId }) {
   const [players, setPlayers]   = useState([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [sending, setSending]     = useState(false);
+  const [duplicate, setDuplicate] = useState(false);
   const [coachId,    setCoachId]    = useState(null);
   const [coachError, setCoachError] = useState(false);
 
@@ -167,29 +169,34 @@ export default function HooperQR({ teamId }) {
   }
 
   async function handleSend() {
-    if (!coachId) return;
-    const now   = new Date();
-    const score = calcScore(sleep, stress, fatigue, soreness);
+    if (!coachId || sending) return;
+    const now = new Date();
+    setSending(true);
     setSaveError(null);
     try {
-      await saveWellness({
+      const res = await saveWellnessPublic({
         player_id:    player.id,
         coach_id:     coachId,
         date:         now.toISOString().split('T')[0],
-        sleep, stress, fatigue, soreness, score,
-        active_zones: activeZones,
+        sleep, stress, fatigue,
+        muscle_pain: soreness,
+        zones: Object.keys(activeZones).filter(k => activeZones[k] !== 'normal').join(',') || null,
       });
+      setDuplicate(res.duplicate);
       setSentAt(now);
       setConfirmed(true);
-    } catch {
+    } catch (err) {
+      console.error('Wellness insert error:', err);
       setSaveError('No se pudo guardar. Intentá de nuevo.');
+    } finally {
+      setSending(false);
     }
   }
 
   function reset() {
     setStep(0); setPlayer(null); setSearch(''); setCoachId(null); setCoachError(false);
     setSleep(0); setStress(0); setFatigue(0); setSoreness(0);
-    setZones({}); setConfirmed(false); setSentAt(null); setSaveError(null);
+    setZones({}); setConfirmed(false); setSentAt(null); setSaveError(null); setDuplicate(false);
   }
 
   const score    = sleep && stress && fatigue && soreness
@@ -229,7 +236,9 @@ export default function HooperQR({ teamId }) {
         <h2 className="text-2xl font-bold text-white text-center mb-2">
           ¡Gracias, {player.name.split(' ')[0]}!
         </h2>
-        <p className="text-slate-400 text-center text-sm mb-1">Tu reporte fue enviado.</p>
+        <p className="text-slate-400 text-center text-sm mb-1">
+          {duplicate ? 'Ya habías enviado el reporte de hoy. Se conserva el primero.' : 'Tu reporte fue enviado.'}
+        </p>
         <p className="text-slate-600 text-center text-xs mb-6">{fecha} — {hora}</p>
         <button
           onClick={reset}
@@ -446,12 +455,12 @@ export default function HooperQR({ teamId }) {
 
               <button
                 onClick={handleSend}
-                disabled={!coachId}
+                disabled={!coachId || sending}
                 className="w-full py-4 rounded-2xl font-black text-base uppercase
                   tracking-widest active:scale-95 transition-all mt-1"
                 style={{ background: '#38bdf8', color: '#0a0f1a', opacity: coachId ? 1 : 0.7 }}
               >
-                {coachId ? 'Enviar' : 'Cargando...'}
+                {sending ? 'Enviando...' : coachId ? 'Enviar' : 'Cargando...'}
               </button>
             </>
           )}

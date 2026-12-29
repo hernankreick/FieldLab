@@ -95,6 +95,26 @@ ALTER TABLE public.wellness    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.evaluations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loads       ENABLE ROW LEVEL SECURITY;
 
+-- Los INSERT anónimos validan el coach_id con esta función: una subconsulta
+-- directa a players/teams correría con la RLS de anon y no vería filas.
+CREATE OR REPLACE FUNCTION public.qr_coach_matches(p_player_id uuid, p_coach_id uuid)
+RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+STABLE
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.players p
+    JOIN public.teams t ON t.id = p.team_id
+    WHERE p.id = p_player_id AND t.coach_id = p_coach_id
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.qr_coach_matches(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qr_coach_matches(uuid, uuid) TO anon, authenticated;
+
 -- ── teams ────────────────────────────────────────────────────────────────────
 
 CREATE POLICY "teams_select" ON public.teams
@@ -149,12 +169,7 @@ CREATE POLICY "wellness_insert" ON public.wellness
     auth.uid() = coach_id
     OR (
       auth.uid() IS NULL
-      AND coach_id IN (
-        SELECT t.coach_id
-        FROM public.players p
-        JOIN public.teams t ON t.id = p.team_id
-        WHERE p.id = player_id
-      )
+      AND public.qr_coach_matches(player_id, coach_id)
     )
   );
 
@@ -191,12 +206,7 @@ CREATE POLICY "loads_insert" ON public.loads
     auth.uid() = coach_id
     OR (
       auth.uid() IS NULL
-      AND coach_id IN (
-        SELECT t.coach_id
-        FROM public.players p
-        JOIN public.teams t ON t.id = p.team_id
-        WHERE p.id = player_id
-      )
+      AND public.qr_coach_matches(player_id, coach_id)
     )
   );
 
@@ -217,7 +227,7 @@ CREATE POLICY "loads_delete" ON public.loads
 -- player_id puntual que el cliente ya conoce.
 
 CREATE OR REPLACE FUNCTION public.qr_team_roster(p_team_id uuid)
-RETURNS TABLE (id uuid, name text, position text)
+RETURNS TABLE (id uuid, name text, "position" text)
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public

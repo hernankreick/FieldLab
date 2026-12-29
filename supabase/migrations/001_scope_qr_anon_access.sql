@@ -1,22 +1,16 @@
 -- ─────────────────────────────────────────────────────────────────────────────
--- FieldLab — Fix RLS crítico: players_select_anon / teams_select_anon
--- Paste in: Supabase Dashboard → SQL Editor → New Query → Run
+-- FieldLab — QR anónimo, paso 1 de 2 (aditivo)
+-- Supabase Dashboard → SQL Editor → New Query → Run
 --
--- Reemplaza el SELECT anónimo sin scope (USING true) sobre players/teams —
--- que exponía el roster completo de TODOS los coaches a cualquiera con la
--- anon key pública — por dos funciones SECURITY DEFINER que solo devuelven
--- exactamente lo que el flujo QR necesita (roster de un team_id puntual,
--- coach_id de un player_id puntual).
---
--- Seguro de correr sobre la base existente: no toca datos, solo policies y
--- funciones. Es el mismo cambio que ya quedó reflejado en supabase/schema.sql.
+-- Crea las funciones RPC y cambia las policies de INSERT de wellness/loads.
+-- No quita accesos: el frontend anterior sigue funcionando. Después de
+-- desplegar el frontend nuevo, correr 002_drop_qr_anon_select.sql.
 -- ─────────────────────────────────────────────────────────────────────────────
 
-DROP POLICY IF EXISTS "players_select_anon" ON public.players;
-DROP POLICY IF EXISTS "teams_select_anon"   ON public.teams;
+BEGIN;
 
 CREATE OR REPLACE FUNCTION public.qr_team_roster(p_team_id uuid)
-RETURNS TABLE (id uuid, name text, position text)
+RETURNS TABLE (id uuid, name text, "position" text)
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public
@@ -46,3 +40,37 @@ $$;
 
 REVOKE ALL ON FUNCTION public.qr_resolve_coach(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.qr_resolve_coach(uuid) TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.qr_coach_matches(p_player_id uuid, p_coach_id uuid)
+RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+STABLE
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.players p
+    JOIN public.teams t ON t.id = p.team_id
+    WHERE p.id = p_player_id AND t.coach_id = p_coach_id
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.qr_coach_matches(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qr_coach_matches(uuid, uuid) TO anon, authenticated;
+
+DROP POLICY IF EXISTS "wellness_insert" ON public.wellness;
+CREATE POLICY "wellness_insert" ON public.wellness
+  FOR INSERT WITH CHECK (
+    auth.uid() = coach_id
+    OR (auth.uid() IS NULL AND public.qr_coach_matches(player_id, coach_id))
+  );
+
+DROP POLICY IF EXISTS "loads_insert" ON public.loads;
+CREATE POLICY "loads_insert" ON public.loads
+  FOR INSERT WITH CHECK (
+    auth.uid() = coach_id
+    OR (auth.uid() IS NULL AND public.qr_coach_matches(player_id, coach_id))
+  );
+
+COMMIT;

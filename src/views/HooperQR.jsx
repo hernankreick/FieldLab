@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
+import { hooperIndex } from '../utils/hooper';
 import { saveWellnessPublic, getPlayerWithCoach, getTeamRosterPublic } from '../lib/db';
 
 const SLEEP = [
@@ -44,7 +45,7 @@ const SORENESS = [
 
 
 function calcScore(sleep, stress, fatigue, soreness) {
-  return stress + (8 - sleep) + fatigue + soreness;
+  return hooperIndex({ sleep, stress, fatigue, muscle_pain: soreness });
 }
 
 function scoreLevel(score) {

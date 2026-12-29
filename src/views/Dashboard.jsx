@@ -8,6 +8,7 @@ import {
 import Card from '../components/Card';
 import StatusBadge from '../components/StatusBadge';
 import QRGenerator from '../components/QRGenerator';
+import { hooperIndex } from '../utils/hooper';
 import ReportButton from '../components/ReportButton';
 import AlertBanner from '../components/AlertBanner';
 import { acwrStatus, lsiStatus } from '../utils/biomechanics';
@@ -120,7 +121,7 @@ function dotPriority(a, w) {
 function normalizeWellness(row) {
   return {
     ...row,
-    score:     row.score ?? row.composite ?? 0,
+    score:     row.muscle_pain != null ? hooperIndex(row) : row.score ?? 0,
     timestamp: new Date(`${row.date}T12:00:00`).getTime(),
   };
 }
@@ -243,7 +244,7 @@ export default function Dashboard({ onNavigate }) {
       // Hooper histórico del equipo (14 días)
       const { data: wellnessData } = await supabase
         .from('wellness')
-        .select('date, composite, player_id')
+        .select('date, sleep, stress, fatigue, muscle_pain, player_id')
         .in('player_id', playerIds)
         .gte('date', dateStr(daysAgo(14)))
         .order('date', { ascending: true });
@@ -252,7 +253,7 @@ export default function Dashboard({ onNavigate }) {
         const byDate = {};
         wellnessData.forEach(r => {
           if (!byDate[r.date]) byDate[r.date] = [];
-          byDate[r.date].push(Number(r.composite ?? 0));
+          byDate[r.date].push(hooperIndex(r));
         });
 
         const hooperSeries = Array.from({ length: 14 }, (_, i) => {

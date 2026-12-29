@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { hooperIndex } from '../utils/hooper';
 
 // TEAMS
 export async function getTeams(coachId) {
@@ -54,7 +55,7 @@ export async function getTeamRosterPublic(teamId) {
 function mapWellness(r) {
   return {
     ...r,
-    score:       r.score ?? r.composite ?? 0,
+    score:       hooperIndex(r),
     timestamp:   r.date ? new Date(r.date + 'T12:00:00').getTime() : Date.now(),
     soreness:    r.muscle_pain,
     activeZones: Object.fromEntries((r.zones ?? '').split(',').filter(Boolean).map(z => [z, 'alto'])),

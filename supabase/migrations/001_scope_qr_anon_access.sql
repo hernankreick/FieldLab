@@ -3,7 +3,7 @@
 -- Supabase Dashboard → SQL Editor → New Query → Run
 --
 -- Crea las funciones RPC y cambia las policies de INSERT de wellness/loads.
--- No quita accesos: el frontend anterior sigue funcionando. Después de
+-- El frontend anterior sigue funcionando (envía el coach_id correcto). Después de
 -- desplegar el frontend nuevo, correr 002_drop_qr_anon_select.sql.
 -- ─────────────────────────────────────────────────────────────────────────────
 
@@ -72,5 +72,11 @@ CREATE POLICY "loads_insert" ON public.loads
     auth.uid() = coach_id
     OR (auth.uid() IS NULL AND public.qr_coach_matches(player_id, coach_id))
   );
+
+-- Policies creadas a mano en el dashboard. Las permisivas se suman con OR:
+-- mientras existan, cualquiera puede insertar con cualquier coach_id.
+DROP POLICY IF EXISTS "wellness_anon_insert" ON public.wellness;
+DROP POLICY IF EXISTS "wellness_insert_anon" ON public.wellness;
+DROP POLICY IF EXISTS "loads_anon_insert"    ON public.loads;
 
 COMMIT;

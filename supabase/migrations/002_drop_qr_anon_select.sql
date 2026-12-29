@@ -6,5 +6,12 @@
 -- Elimina el SELECT anónimo sin scope (USING true) sobre players/teams.
 -- ─────────────────────────────────────────────────────────────────────────────
 
-DROP POLICY IF EXISTS "players_select_anon" ON public.players;
-DROP POLICY IF EXISTS "teams_select_anon"   ON public.teams;
+BEGIN;
+
+DROP POLICY IF EXISTS "players_select_anon"     ON public.players;
+DROP POLICY IF EXISTS "anon_read_players_by_id" ON public.players;
+DROP POLICY IF EXISTS "players_public_read"     ON public.players;
+DROP POLICY IF EXISTS "teams_select_anon"       ON public.teams;
+DROP POLICY IF EXISTS "anon_read_teams_by_id"   ON public.teams;
+
+COMMIT;

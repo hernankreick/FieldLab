@@ -81,6 +81,15 @@ function playerRisk(player, latestWellness) {
   return 'safe';
 }
 
+// Jugadores reales sin datos de referencia: se muestra «—» en lugar de fallar.
+function fmt(value, digits) {
+  return value != null && Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '—';
+}
+
+function metricStatus(metric, value, player) {
+  return value != null ? getMetricStatus(metric, value, player.sport, player.category, player.sex) : null;
+}
+
 // ── Barra ACWR con zonas y marcador ─────────────────────────────────────────
 
 function AcwrBar({ value }) {
@@ -394,7 +403,11 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       };
     }
     if (!isUUID) return PLAYERS.find(p => p.id === Number(initialId)) ?? PLAYERS[0];
-    return PLAYERS[0];
+    // Mientras carga el jugador real: nunca mostrar datos de otro jugador.
+    return {
+      id: initialId, name: '…', position: '',
+      eval: { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null },
+    };
   })();
 
   const [activeTab,       setActiveTab]       = useState('wellness');
@@ -438,7 +451,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           .gte('date', sinceStr)
           .gt('value', 0)
           .order('date', { ascending: true })
-          .catch(() => ({ data: [] })),
+          .then(res => res, () => ({ data: [] })),
       ]);
 
       setLatestWellness(wellData[0] ?? null);
@@ -531,7 +544,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   const todayW        = latestWellness && isToday(latestWellness.timestamp) ? latestWellness : null;
   const hasRealLoads  = playerLoads.some(d => d.load > 0);
   const acwrCalc      = hasRealLoads ? calcACWR(playerLoads.map(d => d.load)) : null;
-  const displayAcwr   = acwrCalc ? acwrCalc.ratio : player.acwr;
+  const displayAcwr   = acwrCalc ? acwrCalc.ratio : player.acwr ?? null;
   const risk          = playerRisk(player, latestWellness);
   const sessionCount  = playerLoads.filter(d => d.load > 0).length;
 
@@ -594,11 +607,17 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         </div>
 
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-sm font-data font-semibold" style={{ color: acwrColor(displayAcwr) }}>
-            ACWR {displayAcwr.toFixed(2)}
-          </span>
-          <span className="text-slate-600 text-xs">·</span>
-          <span className="text-xs text-slate-500">{acwrZone(displayAcwr)}</span>
+          {displayAcwr != null ? (
+            <>
+              <span className="text-sm font-data font-semibold" style={{ color: acwrColor(displayAcwr) }}>
+                ACWR {displayAcwr.toFixed(2)}
+              </span>
+              <span className="text-slate-600 text-xs">·</span>
+              <span className="text-xs text-slate-500">{acwrZone(displayAcwr)}</span>
+            </>
+          ) : (
+            <span className="text-xs text-slate-500">ACWR sin datos</span>
+          )}
         </div>
       </div>
 
@@ -755,10 +774,16 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       {activeTab === 'carga' && (
         <>
           <Card title="ACWR" icon={Zap}>
-            <AcwrBar value={displayAcwr} />
-            <div className="flex justify-center mt-1 mb-4">
-              <StatusBadge status={acwrSt(displayAcwr)} label={acwrZone(displayAcwr)} />
-            </div>
+            {displayAcwr != null ? (
+              <>
+                <AcwrBar value={displayAcwr} />
+                <div className="flex justify-center mt-1 mb-4">
+                  <StatusBadge status={acwrSt(displayAcwr)} label={acwrZone(displayAcwr)} />
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500 text-center mb-4">ACWR sin datos</p>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-background rounded-xl p-3 border border-white/5">
@@ -779,7 +804,9 @@ export default function PlayerProfile({ initialId, onNavigate }) {
 
             {!hasRealLoads && (
               <p className="text-xs text-slate-600 text-center mt-3">
-                Sin sesiones registradas — mostrando ACWR de referencia
+                {displayAcwr != null
+                  ? 'Sin sesiones registradas — mostrando ACWR de referencia'
+                  : 'Sin sesiones registradas'}
               </p>
             )}
           </Card>
@@ -823,35 +850,35 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <ResultCard
                 label={realSJ ? 'SJ altura ✓' : 'SJ altura'}
-                value={(realSJ?.height ?? ev.sj.height).toFixed(1)} unit="cm"
-                status={getMetricStatus('sj', realSJ?.height ?? ev.sj.height, player.sport, player.category, player.sex)}
+                value={fmt(realSJ?.height ?? ev.sj.height, 1)} unit="cm"
+                status={metricStatus('sj', realSJ?.height ?? ev.sj.height, player)}
               />
               <ResultCard
                 label={realSJ ? 'SJ potencia ✓' : 'SJ potencia'}
-                value={Math.round(realSJ?.power ?? ev.sj.power)} unit="W"
+                value={fmt(realSJ?.power ?? ev.sj.power, 0)} unit="W"
                 status="neutral"
               />
               <ResultCard
                 label={realCMJ ? 'CMJ altura ✓' : 'CMJ altura'}
-                value={(realCMJ?.height ?? ev.cmj.height).toFixed(1)} unit="cm"
-                status={getMetricStatus('cmj', realCMJ?.height ?? ev.cmj.height, player.sport, player.category, player.sex)}
+                value={fmt(realCMJ?.height ?? ev.cmj.height, 1)} unit="cm"
+                status={metricStatus('cmj', realCMJ?.height ?? ev.cmj.height, player)}
               />
               <ResultCard
                 label={realCMJ ? 'CMJ potencia ✓' : 'CMJ potencia'}
-                value={Math.round(realCMJ?.power ?? ev.cmj.power)} unit="W"
+                value={fmt(realCMJ?.power ?? ev.cmj.power, 0)} unit="W"
                 status="neutral"
               />
               <ResultCard
                 label="IUE"
-                value={iueHeight.toFixed(1)} unit="%"
-                status={iueHeight >= 10 && iueHeight <= 15 ? 'safe' : 'warning'}
+                value={fmt(iueHeight, 1)} unit="%"
+                status={iueHeight == null ? null : iueHeight >= 10 && iueHeight <= 15 ? 'safe' : 'warning'}
                 sub="Normal 10–15%"
                 className="col-span-2"
               />
               <ResultCard
                 label="Drop Jump RSI"
-                value={ev.dj.rsi.toFixed(2)}
-                status={getMetricStatus('rsi', ev.dj.rsi, player.sport, player.category, player.sex)}
+                value={fmt(ev.dj.rsi, 2)}
+                status={metricStatus('rsi', ev.dj.rsi, player)}
                 sub="≥ 2.0 élite · ≥ 1.5 aceptable"
                 className="col-span-2"
               />
@@ -872,7 +899,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
                       <div>
                         <span className="text-sm font-data font-bold"
                           style={{ color: heightColor(e.height) }}>
-                          {e.height.toFixed(1)}
+                          {fmt(e.height, 1)}
                         </span>
                         <span className="text-[10px] text-slate-500 ml-0.5">cm</span>
                       </div>
@@ -893,8 +920,8 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <ResultCard
                 label="Sprint 10m"
-                value={sprint10Time.toFixed(2)} unit="s"
-                status={getMetricStatus('sprint10', sprint10Time, player.sport, player.category, player.sex)}
+                value={fmt(sprint10Time, 2)} unit="s"
+                status={metricStatus('sprint10', sprint10Time, player)}
               />
               <ResultCard
                 label="Sprint 20m"
@@ -904,12 +931,12 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               />
               <ResultCard
                 label="Sprint 30m"
-                value={sprint30Time.toFixed(2)} unit="s"
-                status={getMetricStatus('sprint30', sprint30Time, player.sport, player.category, player.sex)}
+                value={fmt(sprint30Time, 2)} unit="s"
+                status={metricStatus('sprint30', sprint30Time, player)}
               />
               <ResultCard
                 label="Top Speed"
-                value={topSpeedVal.toFixed(1)} unit="m/s"
+                value={fmt(topSpeedVal, 1)} unit="m/s"
                 status="neutral"
                 className="col-span-2"
               />
@@ -920,16 +947,16 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2 bg-background rounded-xl p-3 border border-white/5">
                 <p className="text-xs text-slate-500 mb-1 uppercase tracking-wider font-semibold">Test</p>
-                <p className="text-base font-semibold text-slate-200">{ev.resistance.test}</p>
+                <p className="text-base font-semibold text-slate-200">{ev.resistance?.test ?? '—'}</p>
               </div>
               <ResultCard
                 label="VO₂ máx"
-                value={ev.resistance.vo2max.toFixed(1)} unit="ml/kg/min"
-                status={getMetricStatus('vo2max', ev.resistance.vo2max, player.sport, player.category, player.sex)}
+                value={fmt(ev.resistance?.vo2max, 1)} unit="ml/kg/min"
+                status={metricStatus('vo2max', ev.resistance?.vo2max, player)}
               />
               <ResultCard
                 label="VAM"
-                value={ev.resistance.vam.toFixed(1)} unit="km/h"
+                value={fmt(ev.resistance?.vam, 1)} unit="km/h"
                 status="neutral"
               />
             </div>
@@ -938,8 +965,8 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           <Card title="LSI — Simetría de carga" icon={ClipboardList}>
             <ResultCard
               label="Asimetría"
-              value={ev.lsiPct.toFixed(1)} unit="%"
-              status={getMetricStatus('lsi', ev.lsiPct, player.sport, player.category, player.sex)}
+              value={fmt(ev.lsiPct, 1)} unit="%"
+              status={metricStatus('lsi', ev.lsiPct, player)}
               sub="< 8% óptimo · 8–15% monitorear · > 15% riesgo"
             />
           </Card>

@@ -110,3 +110,24 @@ export function calcSprintCurvo(distancia, tiempo) {
   const velocidad = (distancia / tiempo) * 3.6;
   return { distancia, tiempo, velocidad: +velocidad.toFixed(2) };
 }
+
+// Con menos historial que esto el ratio se dispara y no significa nada.
+export const ACWR_MIN_HISTORY_DAYS = 14;
+
+// ACWR de un jugador a partir de sus cargas [{ date: 'YYYY-MM-DD', value }].
+// Arma los últimos 28 días (los de descanso valen 0). Devuelve null si no hay
+// cargas o si la primera es más reciente que ACWR_MIN_HISTORY_DAYS.
+export function acwrFromLoads(rows, today = new Date()) {
+  const byDate = {};
+  (rows ?? []).forEach(r => {
+    byDate[r.date] = (byDate[r.date] ?? 0) + Number(r.value);
+  });
+  const series = Array.from({ length: 28 }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - (27 - i));
+    return byDate[d.toISOString().split('T')[0]] ?? 0;
+  });
+  const first = series.findIndex(v => v > 0);
+  if (first === -1 || series.length - first < ACWR_MIN_HISTORY_DAYS) return null;
+  return calcACWR(series);
+}

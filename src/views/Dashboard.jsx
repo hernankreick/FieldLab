@@ -12,7 +12,7 @@ import { hooperIndex } from '../utils/hooper';
 import ReportButton from '../components/ReportButton';
 import AlertBanner from '../components/AlertBanner';
 import { acwrStatus, lsiStatus } from '../utils/biomechanics';
-import { calcACWR } from '../utils/calculations';
+import { acwrFromLoads } from '../utils/calculations';
 import { getAllLatestWellness, clearOldRecords } from '../utils/storage';
 import { getTeamAlerts } from '../utils/alerts';
 import { useAuth } from '../context/AuthContext';
@@ -91,7 +91,7 @@ function wellnessRisk(w) {
 function athleteRisk(a, w) {
   const loadRisk = a.acwr > 1.5 || a.lsi > 15 ? 'danger'
                  : a.acwr > 1.3 || a.lsi > 8   ? 'warning'
-                 : a.acwr < 0.8                 ? 'warning'
+                 : a.acwr != null && a.acwr < 0.8 ? 'warning'
                  : 'safe';
   const wr = wellnessRisk(w);
   if (loadRisk === 'danger' || wr === 'danger')   return 'danger';
@@ -100,6 +100,7 @@ function athleteRisk(a, w) {
 }
 
 function acwrColor(v) {
+  if (v == null) return '#64748b';
   if (v > 1.5) return '#ef4444';
   if (v > 1.3) return '#f59e0b';
   if (v < 0.8) return '#f59e0b';
@@ -166,12 +167,11 @@ export default function Dashboard({ onNavigate }) {
         const wRow = latestWellness[String(p.id)] ?? null;
         if (wRow) newWellnessMap[String(p.id)] = wRow;
 
-        const loadValues = (loadsMap[String(p.id)] ?? []).map(l => Number(l.value));
-        const acwrResult = loadValues.length > 0 ? calcACWR(loadValues) : null;
+        const acwrResult = acwrFromLoads(loadsMap[String(p.id)]);
 
         return {
           ...p,
-          acwr: acwrResult?.ratio ?? 1.0,
+          acwr: acwrResult?.ratio ?? null,
           lsi:  p.lsi ?? 0,
         };
       });
@@ -506,7 +506,7 @@ export default function Dashboard({ onNavigate }) {
                       <p className="text-sm font-medium text-slate-200">{a.name}</p>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="text-xs font-data" style={{ color: acwrColor(a.acwr) }}>
-                          ACWR {a.acwr.toFixed(2)}
+                          ACWR {a.acwr?.toFixed(2) ?? 'sin datos'}
                         </span>
                         <span className="text-slate-600 text-xs">·</span>
                         {hasToday
@@ -749,7 +749,7 @@ export default function Dashboard({ onNavigate }) {
                           <div className="flex items-center gap-3 shrink-0 ml-2">
                             <div className="text-right">
                               <div className="font-data text-sm font-bold" style={{ color: acwrCol }}>
-                                {a.acwr.toFixed(2)}
+                                {a.acwr?.toFixed(2) ?? '—'}
                               </div>
                               <div className="text-[10px] text-slate-600">ACWR</div>
                             </div>

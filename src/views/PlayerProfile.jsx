@@ -17,7 +17,7 @@ import { cn } from '../utils/cn';
 import { PLAYERS } from '../data/players';
 import { getMetricStatus } from '../utils/thresholds';
 import { saveEvaluation, getEvaluations, getWellness } from '../lib/db';
-import { calcACWR } from '../utils/calculations';
+import { acwrFromLoads, ACWR_MIN_HISTORY_DAYS } from '../utils/calculations';
 import { supabase } from '../lib/supabase';
 import { usePlayers } from '../hooks/usePlayers';
 
@@ -543,7 +543,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   // Derivados de carga
   const todayW        = latestWellness && isToday(latestWellness.timestamp) ? latestWellness : null;
   const hasRealLoads  = playerLoads.some(d => d.load > 0);
-  const acwrCalc      = hasRealLoads ? calcACWR(playerLoads.map(d => d.load)) : null;
+  const acwrCalc      = acwrFromLoads(playerLoads.map(d => ({ date: d.date, value: d.load })));
   const displayAcwr   = acwrCalc ? acwrCalc.ratio : player.acwr ?? null;
   const risk          = playerRisk(player, latestWellness);
   const sessionCount  = playerLoads.filter(d => d.load > 0).length;
@@ -789,18 +789,24 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               <div className="bg-background rounded-xl p-3 border border-white/5">
                 <p className="text-xs text-slate-500 mb-1">Carga aguda</p>
                 <p className="text-xl font-bold font-data text-accent">
-                  {hasRealLoads ? Math.round(acwrCalc?.acute ?? 0) : '—'}
-                  {hasRealLoads && <span className="text-xs font-normal text-slate-500 ml-1">UA · 7d</span>}
+                  {acwrCalc ? Math.round(acwrCalc.acute) : '—'}
+                  {acwrCalc && <span className="text-xs font-normal text-slate-500 ml-1">UA · 7d</span>}
                 </p>
               </div>
               <div className="bg-background rounded-xl p-3 border border-white/5">
                 <p className="text-xs text-slate-500 mb-1">Carga crónica</p>
                 <p className="text-xl font-bold font-data text-slate-300">
-                  {hasRealLoads ? Math.round(acwrCalc?.chronic ?? 0) : '—'}
-                  {hasRealLoads && <span className="text-xs font-normal text-slate-500 ml-1">UA · 28d</span>}
+                  {acwrCalc ? Math.round(acwrCalc.chronic) : '—'}
+                  {acwrCalc && <span className="text-xs font-normal text-slate-500 ml-1">UA · 28d</span>}
                 </p>
               </div>
             </div>
+
+            {hasRealLoads && displayAcwr == null && (
+              <p className="text-xs text-slate-600 text-center mt-3">
+                Hace falta al menos {ACWR_MIN_HISTORY_DAYS} días de historial para calcular el ACWR
+              </p>
+            )}
 
             {!hasRealLoads && (
               <p className="text-xs text-slate-600 text-center mt-3">

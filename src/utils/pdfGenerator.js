@@ -38,11 +38,13 @@ function statusColor(s) {
 }
 
 function acwrSt(v) {
+  if (v == null) return 'neutral';
   if (v > 1.5) return 'danger';
   if (v > 1.3 || v < 0.8) return 'warning';
   return 'safe';
 }
 function acwrZone(v) {
+  if (v == null) return '—';
   if (v > 1.5) return 'Peligro';
   if (v > 1.3) return 'Precaución';
   if (v < 0.8) return 'Subentrenado';
@@ -459,7 +461,8 @@ export async function generateTeamReport(athletes) {
     const w = a.w && isToday(a.w.timestamp) ? a.w : null;
     return computeRisk(a, w) === 'danger';
   }).length;
-  const acwrProm = enriched.reduce((s, a) => s + (a.acwr ?? 0), 0) / enriched.length;
+  const conAcwr  = enriched.filter(a => a.acwr != null);
+  const acwrProm = conAcwr.length ? conAcwr.reduce((s, a) => s + a.acwr, 0) / conAcwr.length : null;
 
   // KPI strip
   y = secBar(doc, 'Resumen del Plantel', y);
@@ -468,7 +471,7 @@ export async function generateTeamReport(athletes) {
     { label: 'Atletas',    value: enriched.length,      color: C.accent                                          },
     { label: 'En riesgo',  value: enRiesgo,              color: enRiesgo > 0 ? C.red : C.green                   },
     { label: 'Reportaron', value: todayAthletes.length,  color: todayAthletes.length===enriched.length ? C.green : C.yellow },
-    { label: 'ACWR prom.', value: acwrProm.toFixed(2),  color: statusColor(acwrSt(acwrProm))                     },
+    { label: 'ACWR prom.', value: acwrProm?.toFixed(2) ?? '—',  color: statusColor(acwrSt(acwrProm))                     },
   ];
   kpis.forEach(({ label, value, color }, i) => {
     const kx = M + i * kpiW;
@@ -496,7 +499,7 @@ export async function generateTeamReport(athletes) {
     sorted.map(a => {
       const todayW = a.w && isToday(a.w.timestamp) ? a.w : null;
       return [
-        a.name, a.position ?? '—', a.acwr.toFixed(2),
+        a.name, a.position ?? '—', a.acwr?.toFixed(2) ?? '—',
         acwrZone(a.acwr), todayW ? todayW.score : '—',
         riskLabel(computeRisk(a, todayW)),
         motivoRiesgo(a, todayW),
@@ -563,7 +566,7 @@ export async function generateTeamReport(athletes) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
     doc.setTextColor(...statusColor(acwrSt(a.acwr)));
-    doc.text(`ACWR ${a.acwr.toFixed(2)}`, M + 88, y + detRowH / 2 + 1.2);
+    doc.text(`ACWR ${a.acwr?.toFixed(2) ?? '—'}`, M + 88, y + detRowH / 2 + 1.2);
 
     // zona
     doc.setFont('helvetica', 'normal');

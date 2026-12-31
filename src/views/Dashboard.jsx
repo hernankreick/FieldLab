@@ -139,6 +139,7 @@ export default function Dashboard({ onNavigate }) {
   const [newPos,      setNewPos]      = useState('');
   const [newNum,      setNewNum]      = useState('');
   const [addingPlayer, setAddingPlayer] = useState(false);
+  const [addError,     setAddError]     = useState(null);
   const [activeTab,    setActiveTab]    = useState('roster');
   const [teamHistory,   setTeamHistory]   = useState([]);
   const [hooperHistory, setHooperHistory] = useState([]);
@@ -150,9 +151,11 @@ export default function Dashboard({ onNavigate }) {
     setUsingLocal(false);
     try {
       const players = await getPlayers(activeTeam.id);
+      // Equipo real sin jugadores: lista vacía, no jugadores de ejemplo.
       if (!players || players.length === 0) {
-        setAthletes(DEFAULT_ATHLETES);
-        setUsingLocal(true);
+        setAthletes(String(activeTeam.id).includes('-') ? [] : DEFAULT_ATHLETES);
+        setUsingLocal(!String(activeTeam.id).includes('-'));
+        setWellnessMap({});
         return;
       }
 
@@ -299,11 +302,11 @@ export default function Dashboard({ onNavigate }) {
     if (!newName.trim()) return;
     const isValidTeam = activeTeam?.id && String(activeTeam.id).includes('-');
     setAddingPlayer(true);
+    setAddError(null);
     try {
       if (isValidTeam) {
         await createPlayer({
           team_id:  activeTeam.id,
-          coach_id: coach?.id,
           name:     newName.trim(),
           position: newPos.trim() || null,
         });
@@ -318,9 +321,13 @@ export default function Dashboard({ onNavigate }) {
           lsi:      0,
         }]);
       }
-    } finally {
+      // Solo se limpia el formulario si se guardó.
       setNewName(''); setNewPos(''); setNewNum('');
       setShowAdd(false);
+    } catch (err) {
+      console.error('createPlayer error:', err);
+      setAddError('No se pudo agregar el jugador. Intentá de nuevo.');
+    } finally {
       setAddingPlayer(false);
     }
   }
@@ -479,6 +486,7 @@ export default function Dashboard({ onNavigate }) {
                 >
                   {addingPlayer ? <><Loader2 size={14} className="animate-spin" />Guardando…</> : 'Agregar'}
                 </button>
+                {addError && <p className="text-xs text-red-400 text-center">{addError}</p>}
               </div>
             )}
 

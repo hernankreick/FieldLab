@@ -25,6 +25,8 @@ export default function TeamSelector() {
   const [newSport,  setNewSport]  = useState('football');
   const [newCat,    setNewCat]    = useState('senior');
   const [newColor,  setNewColor]  = useState(PRESET_COLORS[2]);
+  const [saving,    setSaving]    = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const ref = useRef(null);
 
   useEffect(() => {
@@ -36,13 +38,22 @@ export default function TeamSelector() {
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  function handleAdd() {
-    if (!newName.trim()) return;
-    const id = `team_${Date.now()}`;
-    addTeam({ id, name: newName.trim(), sport: newSport, category: newCat, sex: 'male', color: newColor });
-    setNewName(''); setNewSport('football'); setNewCat('senior'); setNewColor(PRESET_COLORS[2]);
-    setShowModal(false);
-    setOpen(false);
+  async function handleAdd() {
+    if (!newName.trim() || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      // Sin id: lo genera la base (uuid).
+      await addTeam({ name: newName.trim(), sport: newSport, category: newCat, sex: 'male', color: newColor });
+      setNewName(''); setNewSport('football'); setNewCat('senior'); setNewColor(PRESET_COLORS[2]);
+      setShowModal(false);
+      setOpen(false);
+    } catch (err) {
+      console.error('createTeam error:', err);
+      setSaveError('No se pudo crear el equipo. Intentá de nuevo.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -81,7 +92,7 @@ export default function TeamSelector() {
 
           <div className="border-t border-white/5 p-1">
             <button
-              onClick={() => { setShowModal(true); setOpen(false); }}
+              onClick={() => { setSaveError(null); setShowModal(true); setOpen(false); }}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-700
                 transition-colors text-sm text-slate-400 hover:text-slate-200"
             >
@@ -166,12 +177,14 @@ export default function TeamSelector() {
               </button>
               <button
                 onClick={handleAdd}
+                disabled={saving}
                 className="flex-1 py-2 rounded-xl text-sm font-bold text-white transition-colors"
                 style={{ background: newColor }}
               >
-                Guardar
+                {saving ? 'Guardando…' : 'Guardar'}
               </button>
             </div>
+            {saveError && <p className="text-xs text-red-400 text-center">{saveError}</p>}
           </div>
         </div>
       )}

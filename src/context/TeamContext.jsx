@@ -37,17 +37,14 @@ export function TeamProvider({ children }) {
     localStorage.setItem('fieldlab_active_team', id);
   }
 
+  // Lanza si no se pudo guardar: nunca simular un equipo que no está en la base.
   async function addTeam(teamData) {
-    if (!coach?.id) return null;
-    try {
-      const newTeam = await createTeam({ ...teamData, coach_id: coach.id });
-      setTeams(prev => [...prev, newTeam]);
-      return newTeam;
-    } catch {
-      const local = { ...teamData, id: `local_${Date.now()}` };
-      setTeams(prev => [...prev, local]);
-      return local;
-    }
+    if (!coach?.id) throw new Error('Sin sesión');
+    const newTeam = await createTeam({ ...teamData, coach_id: coach.id });
+    // Los equipos de ejemplo (id sin guiones) desaparecen al haber uno real.
+    setTeams(prev => [...prev.filter(t => String(t.id).includes('-')), newTeam]);
+    switchTeam(newTeam.id);
+    return newTeam;
   }
 
   function removeTeam(id) {

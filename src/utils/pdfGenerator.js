@@ -2,6 +2,7 @@
 // Fondo oscuro con paleta del design system de FieldLab.
 // En iOS no se puede hacer descarga directa → se abre en nueva pestaña.
 
+import { localDate } from './date';
 import { jsPDF }   from 'jspdf';
 import autoTable   from 'jspdf-autotable';
 import { getWellnessByPlayer, getPlayerRecentLoads, getPlayerEvals } from './storage';
@@ -434,7 +435,7 @@ export async function generatePlayerReport(player) {
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) { doc.setPage(i); drawFooter(doc); }
 
-  const date     = new Date().toISOString().split('T')[0];
+  const date     = localDate();
   const filename = `fieldlab_${player.name.replace(/\s+/g, '_')}_${date}.pdf`;
   isIOS() ? window.open(doc.output('bloburl'), '_blank') : doc.save(filename);
 }
@@ -597,7 +598,7 @@ export async function generateTeamReport(athletes) {
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) { doc.setPage(i); drawFooter(doc); }
 
-  const date     = new Date().toISOString().split('T')[0];
+  const date     = localDate();
   const filename = `fieldlab_plantel_${date}.pdf`;
   isIOS() ? window.open(doc.output('bloburl'), '_blank') : doc.save(filename);
 }

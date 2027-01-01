@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import { saveWellnessPublic, getPlayerWithCoach } from '../lib/db';
 
@@ -112,7 +113,7 @@ export default function WellnessFormPublic() {
       await saveWellnessPublic({
         player_id:   playerId,
         coach_id:    coachId,
-        date:        new Date().toISOString().split('T')[0],
+        date:        localDate(),
         sleep:       form.sleep,
         stress:      form.stress,
         fatigue:     form.fatigue,

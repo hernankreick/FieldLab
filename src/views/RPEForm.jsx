@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useRef, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { getPlayerWithCoach, getTeamRosterPublic } from '../lib/db';
@@ -11,7 +12,7 @@ const RPE_SCALE = [
 ];
 
 function todayDate() {
-  return new Date().toISOString().split('T')[0];
+  return localDate();
 }
 
 export default function RPEForm({ teamId }) {
@@ -20,6 +21,7 @@ export default function RPEForm({ teamId }) {
   const [search,   setSearch]   = useState('');
   const [pressing, setPressing] = useState(null);
   const [sentItem, setSentItem] = useState(null);
+  const [duplicate, setDuplicate] = useState(false);
   const [players,       setPlayers]       = useState([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
   const [saveError,     setSaveError]     = useState(null);
@@ -69,7 +71,9 @@ export default function RPEForm({ teamId }) {
         date:      todayDate(),
         value:     item.v * 2,
       });
-      if (error) throw error;
+      // 23505: la base rechaza un segundo envío en pocos minutos.
+      if (error && error.code !== '23505') throw error;
+      setDuplicate(error?.code === '23505');
       setSentItem(item);
       setPressing(null);
     } catch (err) {
@@ -89,6 +93,7 @@ export default function RPEForm({ teamId }) {
     setCoachError(false);
     setSearch('');
     setSentItem(null);
+    setDuplicate(false);
     setPressing(null);
     setSaveError(null);
   }
@@ -143,7 +148,7 @@ export default function RPEForm({ teamId }) {
           ¡Gracias, {firstName}!
         </h2>
         <p className="text-slate-500 text-sm text-center mb-14 leading-relaxed">
-          Tu esfuerzo quedó registrado
+          {duplicate ? 'Ya habías registrado una carga hace instantes. Se conserva la primera.' : 'Tu esfuerzo quedó registrado'}
         </p>
 
         <button

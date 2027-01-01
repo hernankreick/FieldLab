@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Camera, Video, Play, Square, Save,
@@ -367,7 +368,7 @@ export default function JumpAnalysis({ onNavigate }) {
       await saveEvaluation({
         player_id: player.id,
         coach_id:  coach?.id,
-        date:      new Date().toISOString().split('T')[0],
+        date:      localDate(),
         type:      'jump',
         data: {
           jumpType:   jumpResult.type,

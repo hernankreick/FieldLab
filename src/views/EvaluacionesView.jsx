@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ClipboardList, Info } from 'lucide-react';
@@ -523,7 +524,7 @@ export default function EvaluacionesView() {
                       await saveEvaluation({
                         player_id: athlete?.id,
                         coach_id: coach?.id,
-                        date: new Date().toISOString().split('T')[0],
+                        date: localDate(),
                         type: 'sprintCurvo',
                         data: { distancia: curvoDist, tiempo: Number(curvoTime), velocidad: Number(curvoVel) },
                       });

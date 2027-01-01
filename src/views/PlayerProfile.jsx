@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import {
   ArrowLeft, Heart, Zap, ClipboardList, Activity, Footprints,
@@ -416,7 +417,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   const [playerEvals,     setPlayerEvals]     = useState([]);
   const [playerLoads,     setPlayerLoads]     = useState(
     Array.from({ length: 28 }, (_, i) => ({
-      date: new Date(Date.now() - (27 - i) * 86_400_000).toISOString().split('T')[0],
+      date: localDate(new Date(Date.now() - (27 - i) * 86_400_000)),
       load: 0,
     }))
   );
@@ -440,7 +441,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
       const today = new Date();
       const since = new Date(today);
       since.setDate(today.getDate() - 27);
-      const sinceStr = since.toISOString().split('T')[0];
+      const sinceStr = localDate(since);
 
       const [wellData, { data: loadsRaw }] = await Promise.all([
         getWellness(supabasePlayerId, 7).catch(() => []),
@@ -466,7 +467,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         Array.from({ length: 28 }, (_, i) => {
           const d = new Date(today);
           d.setDate(today.getDate() - (27 - i));
-          const date = d.toISOString().split('T')[0];
+          const date = localDate(d);
           return { date, load: byDate[date] ?? 0 };
         })
       );
@@ -513,7 +514,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
     const payload = {
       player_id: supabasePlayerId ?? player.id,
       coach_id:  coach?.id,
-      date:      new Date().toISOString().split('T')[0],
+      date:      localDate(),
       type:      'mobility',
       data:      { ankle, hip, shoulder, fms },
     };

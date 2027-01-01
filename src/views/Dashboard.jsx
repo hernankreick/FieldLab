@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, Users, LogOut, Plus, Loader2, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import {
@@ -200,7 +201,7 @@ export default function Dashboard({ onNavigate }) {
       const playerIds = players.map(p => p.id);
 
       const today  = new Date();
-      const dateStr = (d) => d.toISOString().split('T')[0];
+      const dateStr = (d) => localDate(d);
       const daysAgo = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };
 
       // ACWR histórico del equipo (28 días)

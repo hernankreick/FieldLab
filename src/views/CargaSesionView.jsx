@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect, useCallback } from 'react';
 import { Zap, Target, Trophy, Moon, Save, Link2, RefreshCw } from 'lucide-react';
 import Card from '../components/Card';
@@ -19,7 +20,7 @@ const SESSION_TYPES = [
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function todayDate() {
-  return new Date().toISOString().split('T')[0];
+  return localDate();
 }
 
 function todayLabel() {

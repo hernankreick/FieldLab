@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
 import { hooperIndex } from '../utils/hooper';
@@ -178,7 +179,7 @@ export default function HooperQR({ teamId }) {
       const res = await saveWellnessPublic({
         player_id:    player.id,
         coach_id:     coachId,
-        date:         now.toISOString().split('T')[0],
+        date:         localDate(now),
         sleep, stress, fatigue,
         muscle_pain: soreness,
         zones: Object.keys(activeZones).filter(k => activeZones[k] !== 'normal').join(',') || null,

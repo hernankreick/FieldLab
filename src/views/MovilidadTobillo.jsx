@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft }   from 'lucide-react';
 import { useAuth }     from '../context/AuthContext';
@@ -33,7 +34,7 @@ function angleInterp(a) {
 }
 
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return localDate();
 }
 
 // ── Spinner ───────────────────────────────────────────────────────────────────

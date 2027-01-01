@@ -259,6 +259,35 @@ REVOKE ALL ON FUNCTION public.qr_resolve_coach(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.qr_resolve_coach(uuid) TO anon, authenticated;
 
 
+-- Un segundo RPE por QR del mismo jugador dentro de 10 minutos se rechaza.
+CREATE OR REPLACE FUNCTION public.reject_duplicate_qr_load()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    -- Serializa envíos simultáneos del mismo jugador.
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.player_id::text, 0));
+    IF EXISTS (
+      SELECT 1 FROM public.loads
+      WHERE player_id = NEW.player_id AND date = NEW.date
+        AND created_at > now() - interval '10 minutes'
+    ) THEN
+      RAISE unique_violation USING MESSAGE = 'duplicate_qr_load';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS loads_reject_duplicate_qr ON public.loads;
+CREATE TRIGGER loads_reject_duplicate_qr
+  BEFORE INSERT ON public.loads
+  FOR EACH ROW EXECUTE FUNCTION public.reject_duplicate_qr_load();
+
+
 -- ══════════════════════════════════════════════════════════════════════════════
 -- 5. SEED DATA
 -- ──────────────────────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Camera, Upload, RotateCcw, CheckCircle, ChevronLeft, Ruler, Activity, PersonStanding, Zap, LayoutGrid } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -886,7 +887,7 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
               try {
                 localStorage.setItem(
                   `fieldlab_${coach?.id ?? 'guest'}_gonio_bilateral_tobillo_${Date.now()}`,
-                  JSON.stringify({ izq, der, asimetria, athlete: selectedAthlete, fecha: new Date().toISOString().slice(0, 10) })
+                  JSON.stringify({ izq, der, asimetria, athlete: selectedAthlete, fecha: localDate() })
                 );
               } catch {}
               resetBilateral();

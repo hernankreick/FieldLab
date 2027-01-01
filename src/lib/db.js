@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { supabase } from './supabase';
 import { hooperIndex } from '../utils/hooper';
 
@@ -74,7 +75,7 @@ export async function getLatestTeamWellness(playerIds) {
   if (!playerIds?.length) return {};
   const since = new Date();
   since.setDate(since.getDate() - 30);
-  const sinceStr = since.toISOString().split('T')[0];
+  const sinceStr = localDate(since);
   const { data } = await supabase
     .from('wellness')
     .select('*')
@@ -92,7 +93,7 @@ export async function getLoadsBatch(playerIds, days = 28) {
   if (!playerIds?.length) return {};
   const since = new Date();
   since.setDate(since.getDate() - (days - 1));
-  const sinceStr = since.toISOString().split('T')[0];
+  const sinceStr = localDate(since);
   const { data } = await supabase
     .from('loads')
     .select('player_id, date, value')

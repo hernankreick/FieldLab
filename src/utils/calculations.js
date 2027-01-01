@@ -1,3 +1,4 @@
+import { localDate } from './date';
 // Player availability status derived from injury tag, Hooper soreness (d),
 // composite Hooper score, and heatmap pain zones.
 //
@@ -125,7 +126,7 @@ export function acwrFromLoads(rows, today = new Date()) {
   const series = Array.from({ length: 28 }, (_, i) => {
     const d = new Date(today);
     d.setDate(d.getDate() - (27 - i));
-    return byDate[d.toISOString().split('T')[0]] ?? 0;
+    return byDate[localDate(d)] ?? 0;
   });
   const first = series.findIndex(v => v > 0);
   if (first === -1 || series.length - first < ACWR_MIN_HISTORY_DAYS) return null;

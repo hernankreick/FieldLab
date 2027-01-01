@@ -1,3 +1,4 @@
+import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import { Timer, Camera, Info } from 'lucide-react';
 import Card from '../components/Card';
@@ -228,7 +229,7 @@ function TabVelocidad() {
                   onInfo={() => setInfoKey('sprint10')}
                   onSave={async () => {
                     if (!athlete?.id) return false;
-                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: new Date().toISOString().split('T')[0], type: 'sprint10', data: { tiempo: t10, velocidad: v10 } });
+                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: localDate(), type: 'sprint10', data: { tiempo: t10, velocidad: v10 } });
                     return !error;
                   }}
                 />
@@ -241,7 +242,7 @@ function TabVelocidad() {
                   onMeasure={() => setVisionTarget('sprint20')}
                   onSave={async () => {
                     if (!athlete?.id) return false;
-                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: new Date().toISOString().split('T')[0], type: 'sprint20', data: { tiempo: t20, velocidad: v20 } });
+                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: localDate(), type: 'sprint20', data: { tiempo: t20, velocidad: v20 } });
                     return !error;
                   }}
                 />
@@ -255,7 +256,7 @@ function TabVelocidad() {
                   onInfo={() => setInfoKey('sprint30')}
                   onSave={async () => {
                     if (!athlete?.id) return false;
-                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: new Date().toISOString().split('T')[0], type: 'sprint30', data: { tiempo: t30, velocidad: v30 } });
+                    const { error } = await supabase.from('evaluations').insert({ player_id: athlete.id, coach_id: coach?.id, date: localDate(), type: 'sprint30', data: { tiempo: t30, velocidad: v30 } });
                     return !error;
                   }}
                 />
@@ -359,7 +360,7 @@ function TabVelocidad() {
                       await saveEvaluation({
                         player_id: athlete.id,
                         coach_id:  coach?.id,
-                        date: new Date().toISOString().split('T')[0],
+                        date: localDate(),
                         type: 'sprintCurvo',
                         data: { distancia: curvoDist, tiempo: parseTime(activeTime), velocidad: Number(curvoVel) },
                       });

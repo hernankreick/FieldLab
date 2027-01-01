@@ -1,3 +1,4 @@
+import { localDate } from './date';
 const MAX_RECORDS    = 100;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -78,7 +79,7 @@ export function clearOldRecords(coachId = null) {
 
 // Retorna la fecha de hoy en formato YYYY-MM-DD
 function todayDate() {
-  return new Date().toISOString().split('T')[0];
+  return localDate();
 }
 
 // Calcula la carga promedio de una sesión (RPE × minutos por jugador)
@@ -151,7 +152,7 @@ export function getPlayerRecentLoads(playerId, days = 28, coachId = null) {
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(base);
       d.setDate(d.getDate() - i);
-      const date    = d.toISOString().split('T')[0];
+      const date    = localDate(d);
       const session = getSession(date, coachId);
       const player  = session?.players?.find(p => String(p.playerId) === String(playerId));
       result.push({ date, load: player?.load ?? 0 });
@@ -250,7 +251,7 @@ export function getRecentSessions(days = 28, coachId = null) {
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(base);
       d.setDate(d.getDate() - i);
-      const date    = d.toISOString().split('T')[0];
+      const date    = localDate(d);
       const session = getSession(date, coachId);
       result.push({ date, load: avgSessionLoad(session) || 0 });
     }

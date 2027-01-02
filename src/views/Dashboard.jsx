@@ -21,6 +21,13 @@ import { getPlayers, getLatestTeamWellness, getLoadsBatch, createPlayer } from '
 import { supabase } from '../lib/supabase';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
 
+// Períodos de la tendencia ACWR. Cambian cuántos días se ven, no el cálculo.
+const ACWR_RANGES = [
+  { days: 7,  label: '7 días',  tick: 0 },
+  { days: 14, label: '14 días', tick: 1 },
+  { days: 28, label: 'Mensual', tick: 6 },
+];
+
 const LEVEL_IDX = { normal: 0, leve: 1, moderado: 2, alto: 3, muy_alto: 4 };
 const IDX_LEVEL = ['normal', 'leve', 'moderado', 'alto', 'muy_alto'];
 const ZONE_LABELS = {
@@ -133,6 +140,7 @@ export default function Dashboard({ onNavigate }) {
   const [teamHistory,   setTeamHistory]   = useState([]);
   const [hooperHistory, setHooperHistory] = useState([]);
   const [trendLoading,  setTrendLoading]  = useState(false);
+  const [acwrDays,      setAcwrDays]      = useState(28);
 
   const loadFromDB = useCallback(async () => {
     if (!activeTeam?.id) { setAthletes([]); setWellnessMap({}); return; }
@@ -265,6 +273,9 @@ export default function Dashboard({ onNavigate }) {
       setAddingPlayer(false);
     }
   }
+
+  const acwrRange   = ACWR_RANGES.find(r => r.days === acwrDays);
+  const acwrVisible = teamHistory.slice(-acwrDays).filter(d => d.acwr !== null);
 
   const athletesWithWellness = athletes.map(a => ({
     ...a,
@@ -512,8 +523,18 @@ export default function Dashboard({ onNavigate }) {
           )}
 
           {/* ACWR del equipo */}
-          <Card title="ACWR del Equipo — 28 días" icon={TrendingUp}>
-            {teamHistory.filter(d => d.acwr !== null).length === 0 ? (
+          <Card title="ACWR del Equipo" icon={TrendingUp}>
+            <div role="group" aria-label="Período" className="flex gap-1 bg-white/[0.04] p-1 rounded-xl mb-3">
+              {ACWR_RANGES.map(({ days, label }) => (
+                <button key={days} onClick={() => setAcwrDays(days)} aria-pressed={acwrDays === days}
+                  className={`flex-1 min-h-[44px] text-xs font-semibold rounded-lg transition-colors ${
+                    acwrDays === days ? 'bg-accent text-background' : 'text-slate-400 hover:text-slate-200'
+                  }`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {acwrVisible.length === 0 ? (
               <p className="text-sm text-slate-500 text-center py-6">
                 Sin datos de carga suficientes (mínimo {ACWR_MIN_HISTORY_DAYS} días)
               </p>
@@ -554,8 +575,8 @@ export default function Dashboard({ onNavigate }) {
 
                 <ResponsiveContainer width="100%" height={160}>
                   <AreaChart
-                    data={teamHistory.filter(d => d.acwr !== null)}
-                    margin={{ top: 4, right: 4, left: -20, bottom: 0 }}
+                    data={acwrVisible}
+                    margin={{ top: 4, right: 14, left: -20, bottom: 0 }}
                   >
                     <defs>
                       <linearGradient id="acwrGrad" x1="0" y1="0" x2="0" y2="1">
@@ -565,7 +586,7 @@ export default function Dashboard({ onNavigate }) {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
                     <XAxis dataKey="label" tick={{ fill: '#64748b', fontSize: 9 }}
-                      axisLine={false} tickLine={false} interval={6} />
+                      axisLine={false} tickLine={false} interval={acwrRange.tick} />
                     <YAxis domain={[0, 2]} tick={{ fill: '#64748b', fontSize: 9 }}
                       axisLine={false} tickLine={false} />
                     <Tooltip

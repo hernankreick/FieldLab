@@ -2,7 +2,7 @@ import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import {
   ArrowLeft, Heart, Zap, ClipboardList, Activity, Footprints,
-  ChevronDown, ChevronUp, Save, Check,
+  ChevronDown, ChevronUp, Save, Check, Pencil, Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ReportButton from '../components/ReportButton';
@@ -15,9 +15,8 @@ import ResultCard from '../components/ResultCard';
 import StatusBadge from '../components/StatusBadge';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
 import { cn } from '../utils/cn';
-import { PLAYERS } from '../data/players';
 import { getMetricStatus } from '../utils/thresholds';
-import { saveEvaluation, getEvaluations, getWellness } from '../lib/db';
+import { saveEvaluation, getEvaluations, getWellness, updatePlayer, deletePlayer } from '../lib/db';
 import { acwrFromLoads, ACWR_MIN_HISTORY_DAYS } from '../utils/calculations';
 import { supabase } from '../lib/supabase';
 import { usePlayers } from '../hooks/usePlayers';
@@ -378,38 +377,55 @@ function RowHeader() {
 
 export default function PlayerProfile({ initialId, onNavigate }) {
   const { coach } = useAuth();
-  const { players: sbPlayers } = usePlayers();
+  const { players: sbPlayers, reload } = usePlayers();
 
-  // initialId is either a UUID (from Dashboard with Supabase loaded)
-  // or a numeric string (from Dashboard with static fallback)
-  const isUUID = String(initialId).includes('-');
+  const supabasePlayerId = initialId ? String(initialId) : null;
+  const sbPlayer = sbPlayers.find(p => p.id === supabasePlayerId);
 
-  // Supabase player record (for name resolution)
-  const sbPlayer = isUUID
-    ? sbPlayers.find(p => p.id === String(initialId))
-    : sbPlayers.find(p => p.name === (PLAYERS.find(sp => sp.id === Number(initialId))?.name ?? ''));
+  // Sin valores de referencia inventados: lo que no se midió se muestra «—».
+  const player = {
+    id: supabasePlayerId, name: sbPlayer?.name ?? '…', position: sbPlayer?.position ?? '',
+    eval: { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null },
+  };
 
-  // UUID for all Supabase queries — available immediately for UUID initialId
-  const supabasePlayerId = isUUID ? String(initialId) : (sbPlayer?.id ?? null);
+  const [editing,    setEditing]    = useState(null);   // { name, position } en edición
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [busy,       setBusy]       = useState(false);
+  const [editError,  setEditError]  = useState(null);
 
-  // Static player — provides eval reference values, sport/category/sex, localStorage key
-  const player = (() => {
-    if (sbPlayer?.name) {
-      const match = PLAYERS.find(p => p.name === sbPlayer.name);
-      if (match) return match;
-      // Supabase player with no static counterpart — no eval reference data
-      return {
-        id: sbPlayer.id, name: sbPlayer.name, position: sbPlayer.position ?? '',
-        eval: { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null },
-      };
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editing.name.trim() || busy) return;
+    setBusy(true);
+    setEditError(null);
+    try {
+      await updatePlayer(supabasePlayerId, {
+        name:     editing.name.trim(),
+        position: editing.position.trim() || null,
+      });
+      await reload();
+      setEditing(null);
+    } catch (err) {
+      console.error('updatePlayer error:', err);
+      setEditError('No se pudo guardar. Intentá de nuevo.');
+    } finally {
+      setBusy(false);
     }
-    if (!isUUID) return PLAYERS.find(p => p.id === Number(initialId)) ?? PLAYERS[0];
-    // Mientras carga el jugador real: nunca mostrar datos de otro jugador.
-    return {
-      id: initialId, name: '…', position: '',
-      eval: { sprint10: {}, sprint20: {}, sprint30: {}, cmj: {}, sj: {}, dj: {}, topSpeed: null },
-    };
-  })();
+  }
+
+  async function removePlayer() {
+    if (busy) return;
+    setBusy(true);
+    setEditError(null);
+    try {
+      await deletePlayer(supabasePlayerId);
+      onNavigate?.('dashboard');
+    } catch (err) {
+      console.error('deletePlayer error:', err);
+      setEditError('No se pudo borrar. Intentá de nuevo.');
+      setBusy(false);
+    }
+  }
 
   const [activeTab,       setActiveTab]       = useState('wellness');
   const [latestWellness,  setLatestWellness]  = useState(null);
@@ -596,16 +612,84 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-100">{player.name}</h1>
-            <p className="text-sm text-slate-400">{player.position} · {player.sport}</p>
+            <p className="text-sm text-slate-400">{player.position}</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
             <StatusBadge
               status={risk}
               label={risk === 'safe' ? 'Apto' : risk === 'warning' ? 'Alerta' : 'Riesgo'}
             />
-            <ReportButton type="player" player={player} variant="icon" />
+            <ReportButton type="player" player={player} variant="icon" data={{
+              wellness: wellnessHistory,
+              loads:    playerLoads,
+              acwr:     acwrCalc,
+              jumps:    playerEvals,
+              sprints:  sprintData,
+            }} />
           </div>
         </div>
+
+        {sbPlayer && !editing && !confirmDel && (
+          <div className="flex gap-2 mt-2">
+            <button
+              onClick={() => { setEditError(null); setEditing({ name: sbPlayer.name, position: sbPlayer.position ?? '' }); }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold text-slate-300"
+            >
+              <Pencil size={13} /> Editar
+            </button>
+            <button
+              onClick={() => { setEditError(null); setConfirmDel(true); }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/10 text-xs font-semibold text-red-400"
+            >
+              <Trash2 size={13} /> Borrar
+            </button>
+          </div>
+        )}
+
+        {editing && (
+          <form onSubmit={saveEdit} className="flex flex-col gap-2 mt-2 p-3 bg-surface rounded-xl border border-white/10">
+            <input
+              aria-label="Nombre" placeholder="Nombre" value={editing.name}
+              onChange={e => setEditing(v => ({ ...v, name: e.target.value }))}
+              className="bg-background border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+            />
+            <input
+              aria-label="Posición" placeholder="Posición" value={editing.position}
+              onChange={e => setEditing(v => ({ ...v, position: e.target.value }))}
+              className="bg-background border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+            />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setEditing(null)} disabled={busy}
+                className="flex-1 py-2 rounded-lg text-sm font-semibold text-slate-300 bg-slate-700">
+                Cancelar
+              </button>
+              <button type="submit" disabled={busy || !editing.name.trim()}
+                className="flex-1 py-2 rounded-lg text-sm font-bold bg-accent text-background disabled:opacity-60">
+                {busy ? 'Guardando…' : 'Guardar'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {confirmDel && (
+          <div className="flex flex-col gap-2 mt-2 p-3 bg-surface rounded-xl border border-red-500/30">
+            <p className="text-sm text-slate-200">
+              ¿Borrar a <b>{player.name}</b>? Se borran también sus cargas, reportes de wellness
+              y evaluaciones. No se puede deshacer.
+            </p>
+            <div className="flex gap-2">
+              <button onClick={() => setConfirmDel(false)} disabled={busy}
+                className="flex-1 py-2 rounded-lg text-sm font-semibold text-slate-300 bg-slate-700">
+                Cancelar
+              </button>
+              <button onClick={removePlayer} disabled={busy}
+                className="flex-1 py-2 rounded-lg text-sm font-bold text-white bg-red-600 disabled:opacity-60">
+                {busy ? 'Borrando…' : 'Borrar definitivamente'}
+              </button>
+            </div>
+          </div>
+        )}
+        {editError && <p className="text-xs text-red-400 mt-1">{editError}</p>}
 
         <div className="mt-2 flex items-center gap-2">
           {displayAcwr != null ? (
@@ -811,9 +895,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
 
             {!hasRealLoads && (
               <p className="text-xs text-slate-600 text-center mt-3">
-                {displayAcwr != null
-                  ? 'Sin sesiones registradas — mostrando ACWR de referencia'
-                  : 'Sin sesiones registradas'}
+                Sin sesiones registradas
               </p>
             )}
           </Card>
@@ -980,8 +1062,8 @@ export default function PlayerProfile({ initialId, onNavigate }) {
 
           <p className="text-xs text-slate-600 text-center pb-2">
             {(realSJ || realCMJ)
-              ? '✓ indica datos registrados con cámara · resto son valores de referencia'
-              : 'Valores de referencia · usá Análisis de Salto para registrar datos reales'
+              ? '✓ indica datos registrados con cámara'
+              : 'Sin saltos registrados · usá Análisis de Salto'
             }
           </p>
         </>

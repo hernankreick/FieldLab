@@ -2,32 +2,27 @@ import { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { getTeams, createTeam } from '../lib/db';
 
-const DEFAULT_TEAMS = [
-  { id: 'primera', name: 'Primera División', sport: 'football', category: 'senior', sex: 'male', color: '#3b82f6' },
-  { id: 'sub18',   name: 'Sub 18',           sport: 'football', category: 'sub18',  sex: 'male', color: '#8b5cf6' },
-];
-
 const TeamContext = createContext(null);
 
 export function TeamProvider({ children }) {
   const { coach } = useAuth();
-  const [teams, setTeams] = useState(DEFAULT_TEAMS);
+  const [teams, setTeams] = useState([]);
   const [activeTeamId, setActiveTeamId] = useState(
-    () => localStorage.getItem('fieldlab_active_team') ?? DEFAULT_TEAMS[0].id
+    () => localStorage.getItem('fieldlab_active_team')
   );
 
   useEffect(() => {
+    setTeams([]); // no arrastrar los equipos de otra sesión
     if (!coach?.id) return;
     getTeams(coach.id)
-      .then(async rows => {
-        if (rows && rows.length > 0) {
-          setTeams(rows);
-          setActiveTeamId(prev =>
-            rows.find(t => t.id === prev) ? prev : rows[0].id
-          );
-        }
+      .then(rows => {
+        if (!rows?.length) return;
+        setTeams(rows);
+        setActiveTeamId(prev =>
+          rows.find(t => t.id === prev) ? prev : rows[0].id
+        );
       })
-      .catch(() => { /* keep DEFAULT_TEAMS */ });
+      .catch(err => console.error('getTeams error:', err));
   }, [coach?.id]);
 
   const activeTeam = teams.find(t => t.id === activeTeamId) ?? teams[0];
@@ -41,8 +36,7 @@ export function TeamProvider({ children }) {
   async function addTeam(teamData) {
     if (!coach?.id) throw new Error('Sin sesión');
     const newTeam = await createTeam({ ...teamData, coach_id: coach.id });
-    // Los equipos de ejemplo (id sin guiones) desaparecen al haber uno real.
-    setTeams(prev => [...prev.filter(t => String(t.id).includes('-')), newTeam]);
+    setTeams(prev => [...prev, newTeam]);
     switchTeam(newTeam.id);
     return newTeam;
   }
@@ -57,7 +51,7 @@ export function TeamProvider({ children }) {
   }
 
   return (
-    <TeamContext.Provider value={{ teams, activeTeam, switchTeam, addTeam, removeTeam }}>
+    <TeamContext.Provider value={{ teams, activeTeam, activeTeamId, switchTeam, addTeam, removeTeam }}>
       {children}
     </TeamContext.Provider>
   );

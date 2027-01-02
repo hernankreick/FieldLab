@@ -5,8 +5,6 @@
 import { localDate } from './date';
 import { jsPDF }   from 'jspdf';
 import autoTable   from 'jspdf-autotable';
-import { getWellnessByPlayer, getPlayerRecentLoads, getPlayerEvals } from './storage';
-import { PLAYERS }  from '../data/players';
 
 // ── Constantes de diseño ─────────────────────────────────────────────────────
 const PAGE_W = 210;
@@ -245,7 +243,7 @@ function drawPlayerBlock(doc, player, displayAcwr, risk, y) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...C.muted);
-  doc.text(`${player.position} · ${player.sport}`, M, y + 17);
+  doc.text([player.position, player.sport].filter(Boolean).join(' · '), M, y + 17);
 
   // Badge derecha
   drawBadge(doc, riskLabel(risk), risk, PAGE_W - M - 13, y + 3);
@@ -255,7 +253,7 @@ function drawPlayerBlock(doc, player, displayAcwr, risk, y) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(...acCol);
-  doc.text(`ACWR  ${displayAcwr.toFixed(2)}`, M, y + 26);
+  doc.text(`ACWR  ${displayAcwr != null ? displayAcwr.toFixed(2) : '—'}`, M, y + 26);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...C.muted);
@@ -309,7 +307,7 @@ function drawCarga(doc, displayAcwr, acute, chronic, playerLoads, y) {
   const hasLoads = playerLoads.some(d => d.load > 0);
   const mW = (CW - 6) / 3;
 
-  drawMetric(doc, 'ACWR',               displayAcwr.toFixed(2),             acwrZone(displayAcwr), acwrSt(displayAcwr), M,               y, mW);
+  drawMetric(doc, 'ACWR',               displayAcwr != null ? displayAcwr.toFixed(2) : '—', acwrZone(displayAcwr), acwrSt(displayAcwr), M,               y, mW);
   drawMetric(doc, 'Carga aguda (7d)',   hasLoads ? Math.round(acute) : '—', 'UA',                  'safe',              M + mW + 3,      y, mW);
   drawMetric(doc, 'Carga crónica (28d)',hasLoads ? Math.round(chronic) : '—','UA',                  'safe',              M + (mW+3)*2,    y, mW);
   y += 22;
@@ -331,93 +329,59 @@ function drawCarga(doc, displayAcwr, acute, chronic, playerLoads, y) {
 
 // Clasificadores de evaluaciones
 const jumpSt     = h => h >= 40 ? 'safe' : h >= 30 ? 'warning' : 'danger';
-const rsiSt      = r => r >= 2.0 ? 'safe' : r >= 1.5 ? 'warning' : 'danger';
-const vo2St      = v => v >= 50 ? 'safe' : v >= 40 ? 'warning' : 'danger';
 const sprint10St = t => t <= 1.75 ? 'safe' : t <= 1.90 ? 'warning' : 'danger';
 const sprint30St = t => t <= 4.10 ? 'safe' : t <= 4.50 ? 'warning' : 'danger';
-const lsiSt      = p => p < 8 ? 'safe' : p <= 15 ? 'warning' : 'danger';
 
-// Sección de evaluaciones físicas
-function drawEvals(doc, player, playerEvals, y) {
+// Sección de evaluaciones físicas: solo lo que se midió.
+function drawEvals(doc, jumps, sprints, y) {
   y = secBar(doc, 'Evaluaciones Físicas', y);
-  const ev = player.eval;
+  const last = type => jumps.find(e => e.jumpType === type);
+  const sj = last('SJ'), cmj = last('CMJ');
+  const metrics = [];
+  const add = (label, value, digits, unit, status) => {
+    if (value != null && Number.isFinite(Number(value))) {
+      metrics.push([label, Number(value).toFixed(digits), unit, status ? status(Number(value)) : 'safe']);
+    }
+  };
+  add('SJ Altura',    sj?.height,  1, 'cm', jumpSt);
+  add('SJ Potencia',  sj?.power,   0, 'W');
+  add('CMJ Altura',   cmj?.height, 1, 'cm', jumpSt);
+  add('CMJ Potencia', cmj?.power,  0, 'W');
+  add('Sprint 10m',   sprints?.sprint10?.tiempo,    2, 's',   sprint10St);
+  add('Sprint 20m',   sprints?.sprint20?.tiempo,    2, 's');
+  add('Sprint 30m',   sprints?.sprint30?.tiempo,    2, 's',   sprint30St);
+  add('Top Speed',    sprints?.sprint30?.velocidad, 1, 'm/s');
 
-  // Determinar datos reales vs referencia
-  const byType = {};
-  for (const e of playerEvals) {
-    if (e.type === 'jump' && !byType[e.jumpType]) byType[e.jumpType] = e;
+  if (!metrics.length) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...C.muted);
+    doc.text('Sin evaluaciones registradas', M, y + 5);
+    return y + 10;
   }
-  const sj  = byType['SJ']  ? { height: byType['SJ'].height,  power: byType['SJ'].power  } : ev.sj;
-  const cmj = byType['CMJ'] ? { height: byType['CMJ'].height, power: byType['CMJ'].power } : ev.cmj;
-  const iue = (byType['SJ'] && byType['CMJ'])
-    ? ((cmj.height - sj.height) / sj.height) * 100
-    : ev.cmj.iue;
-
-  // — Salto
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...C.text);
-  doc.text('Salto', M, y); y += 3;
-
-  const m4 = (CW - 9) / 4;
-  drawMetric(doc, 'SJ Altura',    sj.height.toFixed(1),  'cm', jumpSt(sj.height),  M,             y, m4);
-  drawMetric(doc, 'SJ Potencia',  Math.round(sj.power),  'W',  'safe',             M+(m4+3),      y, m4);
-  drawMetric(doc, 'CMJ Altura',   cmj.height.toFixed(1), 'cm', jumpSt(cmj.height), M+(m4+3)*2,    y, m4);
-  drawMetric(doc, 'CMJ Potencia', Math.round(cmj.power), 'W',  'safe',             M+(m4+3)*3,    y, m4);
-  y += 21;
-
-  const m2 = (CW - 3) / 2;
-  drawMetric(doc, 'IUE (Contramov.)', iue.toFixed(1),       '%', iue>=10&&iue<=15?'safe':'warning', M,      y, m2);
-  drawMetric(doc, 'Drop Jump RSI',    ev.dj.rsi.toFixed(2), '',  rsiSt(ev.dj.rsi),                  M+m2+3, y, m2);
-  y += 21;
-
-  // — Velocidad
-  y = checkBreak(doc, y, 28);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...C.text);
-  doc.text('Velocidad', M, y); y += 3;
-
-  const m3 = (CW - 6) / 3;
-  drawMetric(doc, 'Sprint 10m', ev.sprint10.time.toFixed(2), 's',   sprint10St(ev.sprint10.time), M,          y, m3);
-  drawMetric(doc, 'Sprint 30m', ev.sprint30.time.toFixed(2), 's',   sprint30St(ev.sprint30.time), M+m3+3,     y, m3);
-  drawMetric(doc, 'Top Speed',  ev.topSpeed.toFixed(1),      'm/s', 'safe',                       M+(m3+3)*2, y, m3);
-  y += 21;
-
-  // — Resistencia & LSI
-  y = checkBreak(doc, y, 28);
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...C.text);
-  doc.text('Resistencia & LSI', M, y); y += 3;
-
-  drawMetric(doc, 'Test',      ev.resistance.test,              '',          'safe',                     M,          y, m4);
-  drawMetric(doc, 'VO₂ máx',  ev.resistance.vo2max.toFixed(1), 'ml/kg/min', vo2St(ev.resistance.vo2max), M+(m4+3),  y, m4);
-  drawMetric(doc, 'VAM',       ev.resistance.vam.toFixed(1),   'km/h',      'safe',                     M+(m4+3)*2, y, m4);
-  drawMetric(doc, 'LSI Asim.', ev.lsiPct.toFixed(1)+'%',       '',          lsiSt(ev.lsiPct),            M+(m4+3)*3, y, m4);
-  y += 21;
-
-  return y;
+  const w = (CW - 9) / 4;
+  metrics.forEach(([label, value, unit, status], i) => {
+    drawMetric(doc, label, value, unit, status, M + (i % 4) * (w + 3), y + Math.floor(i / 4) * 21, w);
+  });
+  return y + Math.ceil(metrics.length / 4) * 21;
 }
 
 // ── Exportaciones públicas ───────────────────────────────────────────────────
 
 /**
  * Genera y descarga el informe individual de un jugador.
- * Lee datos directamente de localStorage para ser auto-contenido.
- * @param {object} player — objeto de PLAYERS (debe tener .eval)
+ * @param {object} player — { name, position }
+ * @param {object} data — lo que ya muestra el perfil: wellness, loads, acwr, jumps, sprints
  */
-export async function generatePlayerReport(player) {
-  const wellnessHistory = getWellnessByPlayer(player.id).slice(0, 7);
-  const playerLoads     = getPlayerRecentLoads(player.id, 28);
-  const playerEvals     = getPlayerEvals(player.id);
-  const latestWellness  = wellnessHistory[0] ?? null;
-
-  const acute       = playerLoads.slice(-7).reduce((s, d) => s + d.load, 0) / 7;
-  const chronic     = playerLoads.reduce((s, d) => s + d.load, 0) / 28;
-  const hasLoads    = playerLoads.some(d => d.load > 0);
-  const displayAcwr = hasLoads && chronic > 0 ? acute / chronic : player.acwr;
-  const risk        = computeRisk(player, latestWellness);
+export async function generatePlayerReport(player, { wellness = [], loads = [], acwr = null, jumps = [], sprints = null } = {}) {
+  const wellnessHistory = wellness.slice(0, 7);
+  const displayAcwr     = acwr?.ratio ?? null;
+  const subject         = { ...player, acwr: displayAcwr };
+  const risk            = computeRisk(subject, wellnessHistory[0] ?? null);
 
   const doc = new jsPDF('p', 'mm', 'a4');
   fillPage(doc);
 
   let y = drawHeader(doc, 'Informe Individual');
-  y = drawPlayerBlock(doc, player, displayAcwr, risk, y);
+  y = drawPlayerBlock(doc, subject, displayAcwr, risk, y);
 
   if (wellnessHistory.length) {
     y = checkBreak(doc, y, 55);
@@ -425,12 +389,10 @@ export async function generatePlayerReport(player) {
   }
 
   y = checkBreak(doc, y, 50);
-  y = drawCarga(doc, displayAcwr, acute, chronic, playerLoads, y);
+  y = drawCarga(doc, displayAcwr, acwr?.acute ?? 0, acwr?.chronic ?? 0, loads, y);
 
-  if (player.eval) {
-    y = checkBreak(doc, y, 65);
-    drawEvals(doc, player, playerEvals, y);
-  }
+  y = checkBreak(doc, y, 65);
+  drawEvals(doc, jumps, sprints, y);
 
   const total = doc.getNumberOfPages();
   for (let i = 1; i <= total; i++) { doc.setPage(i); drawFooter(doc); }
@@ -445,11 +407,7 @@ export async function generatePlayerReport(player) {
  * @param {Array} athletes — atletas de Dashboard: [{id, name, acwr, lsi, w}]
  */
 export async function generateTeamReport(athletes) {
-  // Enriquecer con posición y deporte desde PLAYERS
-  const enriched = athletes.map(a => {
-    const full = PLAYERS.find(p => p.id === a.id) ?? {};
-    return { ...full, ...a };
-  });
+  const enriched = athletes;
 
   const doc = new jsPDF('p', 'mm', 'a4');
   fillPage(doc);

@@ -7,7 +7,6 @@ import { TEST_INFO } from '../utils/testInfo';
 import Card from '../components/Card';
 import MetricDisplay from '../components/MetricDisplay';
 import ResultCard from '../components/ResultCard';
-import TestHistoryTable from '../components/TestHistoryTable';
 import StatusBadge from '../components/StatusBadge';
 import { cn } from '../utils/cn';
 import {
@@ -657,11 +656,6 @@ export default function EvaluacionesView() {
           )}
         </Card>
       )}
-
-      {/* History */}
-      <Card title="Historial reciente">
-        <TestHistoryTable />
-      </Card>
 
       <InfoSheet
         isOpen={infoKey !== null}

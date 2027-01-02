@@ -64,8 +64,8 @@ export default function TeamSelector() {
         className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-white/10
           hover:border-white/20 transition-colors text-sm"
       >
-        <Dot color={activeTeam.color} />
-        <span className="font-semibold text-slate-200 max-w-[140px] truncate">{activeTeam.name}</span>
+        <Dot color={activeTeam?.color ?? '#475569'} />
+        <span className="font-semibold text-slate-200 max-w-[140px] truncate">{activeTeam?.name ?? 'Crear equipo'}</span>
         <ChevronDown size={13} className="text-slate-500" />
       </button>
 

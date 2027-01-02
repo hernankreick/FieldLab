@@ -11,6 +11,7 @@ export default function ReportButton({
   type    = 'player',
   player  = null,
   players = [],
+  data,
   label   = 'Generar PDF',
   variant = 'button',
 }) {
@@ -21,7 +22,7 @@ export default function ReportButton({
     setLoading(true);
     try {
       if (type === 'player' && player) {
-        await generatePlayerReport(player);
+        await generatePlayerReport(player, data);
       } else if (type === 'team') {
         await generateTeamReport(players);
       }

@@ -14,13 +14,11 @@ import ReportButton from '../components/ReportButton';
 import AlertBanner from '../components/AlertBanner';
 import { acwrStatus, lsiStatus } from '../utils/biomechanics';
 import { acwrFromLoads } from '../utils/calculations';
-import { getAllLatestWellness, clearOldRecords } from '../utils/storage';
 import { getTeamAlerts } from '../utils/alerts';
 import { useAuth } from '../context/AuthContext';
 import { useTeam } from '../context/TeamContext';
 import { getPlayers, getLatestTeamWellness, getLoadsBatch, createPlayer } from '../lib/db';
 import { supabase } from '../lib/supabase';
-import { PLAYERS } from '../data/players';
 import BodyHeatmapSimple from '../components/BodyHeatmapSimple';
 
 const LEVEL_IDX = { normal: 0, leve: 1, moderado: 2, alto: 3, muy_alto: 4 };
@@ -69,15 +67,6 @@ function buildTeamHeatmap(wellnessMap) {
   });
   return { aggregated, counts };
 }
-
-const DEFAULT_ATHLETES = PLAYERS.map(p => ({
-  id:       p.id,
-  name:     p.name,
-  position: p.position,
-  number:   0,
-  acwr:     p.acwr,
-  lsi:      p.lsi ?? 0,
-}));
 
 const DOT_COLOR = { danger: '#ef4444', warning: '#f59e0b', safe: '#22c55e' };
 const KPI_COLOR = { neutral: '#38bdf8', safe: '#22c55e', warning: '#f59e0b', danger: '#ef4444' };
@@ -131,14 +120,13 @@ function normalizeWellness(row) {
 export default function Dashboard({ onNavigate }) {
   const { coach, logout }  = useAuth();
   const { activeTeam }     = useTeam();
-  const [athletes,    setAthletes]    = useState(DEFAULT_ATHLETES);
+  const [athletes,    setAthletes]    = useState([]);
   const [wellnessMap, setWellnessMap] = useState({});
   const [dbLoading,   setDbLoading]   = useState(false);
-  const [usingLocal,  setUsingLocal]  = useState(false);
+  const [loadError,   setLoadError]   = useState(false);
   const [showAdd,     setShowAdd]     = useState(false);
   const [newName,     setNewName]     = useState('');
   const [newPos,      setNewPos]      = useState('');
-  const [newNum,      setNewNum]      = useState('');
   const [addingPlayer, setAddingPlayer] = useState(false);
   const [addError,     setAddError]     = useState(null);
   const [activeTab,    setActiveTab]    = useState('roster');
@@ -147,15 +135,13 @@ export default function Dashboard({ onNavigate }) {
   const [trendLoading,  setTrendLoading]  = useState(false);
 
   const loadFromDB = useCallback(async () => {
-    if (!activeTeam?.id) return;
+    if (!activeTeam?.id) { setAthletes([]); setWellnessMap({}); return; }
     setDbLoading(true);
-    setUsingLocal(false);
+    setLoadError(false);
     try {
       const players = await getPlayers(activeTeam.id);
-      // Equipo real sin jugadores: lista vacía, no jugadores de ejemplo.
-      if (!players || players.length === 0) {
-        setAthletes(String(activeTeam.id).includes('-') ? [] : DEFAULT_ATHLETES);
-        setUsingLocal(!String(activeTeam.id).includes('-'));
+      if (!players?.length) {
+        setAthletes([]);
         setWellnessMap({});
         return;
       }
@@ -183,8 +169,9 @@ export default function Dashboard({ onNavigate }) {
       setAthletes(enriched);
       setWellnessMap(newWellnessMap);
     } catch {
-      setAthletes(DEFAULT_ATHLETES);
-      setUsingLocal(true);
+      setAthletes([]);
+      setWellnessMap({});
+      setLoadError(true);
     } finally {
       setDbLoading(false);
     }
@@ -287,43 +274,20 @@ export default function Dashboard({ onNavigate }) {
     if (activeTab === 'tendencias') loadTrendData();
   }, [activeTab, loadTrendData]);
 
-  // Poll localStorage wellness when using local fallback
-  useEffect(() => {
-    if (!usingLocal) return;
-    const cid = coach?.id;
-    clearOldRecords(cid);
-    const load = () => setWellnessMap(getAllLatestWellness(cid));
-    load();
-    const iv = setInterval(load, 30_000);
-    window.addEventListener('storage', load);
-    return () => { clearInterval(iv); window.removeEventListener('storage', load); };
-  }, [usingLocal]);
-
   async function addAthlete() {
     if (!newName.trim()) return;
-    const isValidTeam = activeTeam?.id && String(activeTeam.id).includes('-');
+    if (!activeTeam?.id) return;
     setAddingPlayer(true);
     setAddError(null);
     try {
-      if (isValidTeam) {
-        await createPlayer({
-          team_id:  activeTeam.id,
-          name:     newName.trim(),
-          position: newPos.trim() || null,
-        });
-        await loadFromDB();
-      } else {
-        setAthletes(prev => [...prev, {
-          id:       Date.now(),
-          name:     newName.trim(),
-          position: newPos.trim(),
-          number:   Number(newNum) || 0,
-          acwr:     1.0,
-          lsi:      0,
-        }]);
-      }
+      await createPlayer({
+        team_id:  activeTeam.id,
+        name:     newName.trim(),
+        position: newPos.trim() || null,
+      });
+      await loadFromDB();
       // Solo se limpia el formulario si se guardó.
-      setNewName(''); setNewPos(''); setNewNum('');
+      setNewName(''); setNewPos('');
       setShowAdd(false);
     } catch (err) {
       console.error('createPlayer error:', err);
@@ -450,7 +414,7 @@ export default function Dashboard({ onNavigate }) {
 
           {/* Estado del plantel */}
           <Card title="Estado del plantel" icon={Users}
-            action={
+            action={activeTeam &&
               <button
                 onClick={() => setShowAdd(s => !s)}
                 className="text-xs text-accent font-semibold flex items-center gap-1 hover:text-accent/80 transition-colors"
@@ -473,13 +437,6 @@ export default function Dashboard({ onNavigate }) {
                   onChange={e => setNewPos(e.target.value)}
                   className="bg-card border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-accent/50"
                 />
-                <input
-                  placeholder="Número"
-                  type="number"
-                  value={newNum}
-                  onChange={e => setNewNum(e.target.value)}
-                  className="bg-card border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-accent/50"
-                />
                 <button
                   onClick={addAthlete}
                   disabled={addingPlayer}
@@ -494,7 +451,11 @@ export default function Dashboard({ onNavigate }) {
             <div className="space-y-0">
               {sortedAthletes.length === 0 && (
                 <p className="text-sm text-slate-500 text-center py-4">
-                  No hay jugadores — usá el botón + para agregar
+                  {loadError
+                    ? 'No se pudo cargar el plantel. Revisá la conexión y recargá.'
+                    : activeTeam
+                    ? 'No hay jugadores — usá el botón + para agregar'
+                    : 'Creá tu primer equipo desde el selector de arriba'}
                 </p>
               )}
               {sortedAthletes.map(a => {

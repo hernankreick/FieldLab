@@ -1,27 +1,34 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTeam } from '../context/TeamContext';
 import { supabase } from '../lib/supabase';
 
+const query = teamId => supabase
+  .from('players')
+  .select('id, name, position, team_id')
+  .eq('team_id', teamId)
+  .order('name');
+
 export function usePlayers() {
   const { activeTeam } = useTeam();
+  const teamId = activeTeam?.id;
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const teamId = activeTeam?.id;
-    if (!teamId || !String(teamId).includes('-')) return;
+    setPlayers([]);
+    if (!teamId) return;
 
     setLoading(true);
-    setPlayers([]);
-
-    supabase
-      .from('players')
-      .select('id, name, position, team_id')
-      .eq('team_id', teamId)
-      .order('name')
+    query(teamId)
       .then(({ data }) => setPlayers(data ?? []))
       .finally(() => setLoading(false));
-  }, [activeTeam?.id]);
+  }, [teamId]);
 
-  return { players, loading };
+  const reload = useCallback(async () => {
+    if (!teamId) return;
+    const { data } = await query(teamId);
+    if (data) setPlayers(data);
+  }, [teamId]);
+
+  return { players, loading, reload };
 }

@@ -32,6 +32,23 @@ export async function createPlayer(player) {
   return data;
 }
 
+// update/delete piden la fila de vuelta: con RLS, sin permiso no hay error,
+// simplemente no se toca nada.
+export async function updatePlayer(id, changes) {
+  const { data, error } = await supabase
+    .from('players').update(changes).eq('id', id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+// Borra también sus cargas, wellness y evaluaciones (ON DELETE CASCADE).
+export async function deletePlayer(id) {
+  const { data, error } = await supabase
+    .from('players').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('No se borró el jugador');
+}
+
 // Lookup de jugador + coach_id para formularios públicos QR (sin sesión auth).
 // Vía RPC SECURITY DEFINER (qr_resolve_coach) en vez de SELECT anónimo directo:
 // solo devuelve el coach_id del player_id puntual, no expone el resto de la tabla.

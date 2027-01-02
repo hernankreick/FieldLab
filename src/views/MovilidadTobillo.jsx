@@ -2,7 +2,7 @@ import { localDate } from '../utils/date';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft }   from 'lucide-react';
 import { useAuth }     from '../context/AuthContext';
-import { PLAYERS }     from '../data/players';
+import { usePlayers }  from '../hooks/usePlayers';
 import { useLungePhoto } from '../hooks/useLungePhoto';
 
 // ── Paleta ────────────────────────────────────────────────────────────────────
@@ -111,6 +111,7 @@ function SideCard({ label, angle }) {
 function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onRestart }) {
   const [saved, setSaved] = useState(false);
   const [selAthlete, setSelAthlete] = useState(initialId ? String(initialId) : '');
+  const { players } = usePlayers();
 
   const asimetria   = izq && der
     ? Math.round(Math.abs(izq - der) / Math.max(izq, der) * 100)
@@ -138,7 +139,7 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
       setSaved(true);
       // Si hay atleta, volver al perfil después de guardar
       if (aid !== 'generic' && onNavigate) {
-        setTimeout(() => onNavigate('player', Number(aid)), 800);
+        setTimeout(() => onNavigate('player', aid), 800);
       }
     } catch { /* storage lleno */ }
   }
@@ -212,7 +213,7 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
             }}
           >
             <option value="">Sin atleta asociado</option>
-            {PLAYERS.map(p => (
+            {players.map(p => (
               <option key={p.id} value={String(p.id)}>{p.name}</option>
             ))}
           </select>
@@ -257,6 +258,7 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
 //   instrucciones → upload_izq → upload_der → resumen            (mode upload)
 //
 export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }) {
+  const { players } = usePlayers();
   const { coach } = useAuth();
 
   const [mode, setMode] = useState(null); // 'rear' | 'front' | 'upload'
@@ -322,7 +324,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
     }
   }
 
-  const athlete = PLAYERS.find(p => p.id === Number(initialId)) ?? null;
+  const athlete = players.find(p => p.id === String(initialId)) ?? null;
   const coachId = coach?.id ?? 'anon';
 
   // ══════════════════════════════════════════════════════════════════════════

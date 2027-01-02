@@ -53,8 +53,9 @@ CREATE TABLE IF NOT EXISTS public.evaluations (
   coach_id   uuid         NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   date       date         NOT NULL,
   type       text         NOT NULL CHECK (type IN (
-               'sj', 'cmj', 'dj', 'sprint', 'yoyo_ir1', 'yoyo_ir2',
-               'navette', 'unca', 'cooper', 'cod'
+               'sj', 'cmj', 'dj', 'jump', 'sprint', 'sprint10', 'sprint20', 'sprint30',
+               'sprintCurvo', 'mobility', 'yoyo_ir1', 'yoyo_ir2', 'navette', 'unca',
+               'cooper', 'cod', 'vbt', 'bosco', 'agilidad'
              )),
   data       jsonb        NOT NULL DEFAULT '{}',
   created_at timestamptz  NOT NULL DEFAULT now()
@@ -286,6 +287,48 @@ DROP TRIGGER IF EXISTS loads_reject_duplicate_qr ON public.loads;
 CREATE TRIGGER loads_reject_duplicate_qr
   BEFORE INSERT ON public.loads
   FOR EACH ROW EXECUTE FUNCTION public.reject_duplicate_qr_load();
+
+
+-- ══════════════════════════════════════════════════════════════════════════════
+-- Reportes: solo sobre jugadores propios (migración 004)
+-- ══════════════════════════════════════════════════════════════════════════════
+
+DROP POLICY IF EXISTS "wellness_insert" ON public.wellness;
+CREATE POLICY "wellness_insert" ON public.wellness
+  FOR INSERT WITH CHECK (
+    (auth.uid() = coach_id OR auth.uid() IS NULL)
+    AND public.qr_coach_matches(player_id, coach_id)
+  );
+
+DROP POLICY IF EXISTS "wellness_update" ON public.wellness;
+CREATE POLICY "wellness_update" ON public.wellness
+  FOR UPDATE USING (auth.uid() = coach_id)
+  WITH CHECK (auth.uid() = coach_id AND public.qr_coach_matches(player_id, coach_id));
+
+DROP POLICY IF EXISTS "loads_insert" ON public.loads;
+CREATE POLICY "loads_insert" ON public.loads
+  FOR INSERT WITH CHECK (
+    (auth.uid() = coach_id OR auth.uid() IS NULL)
+    AND public.qr_coach_matches(player_id, coach_id)
+  );
+
+DROP POLICY IF EXISTS "loads_update" ON public.loads;
+CREATE POLICY "loads_update" ON public.loads
+  FOR UPDATE USING (auth.uid() = coach_id)
+  WITH CHECK (auth.uid() = coach_id AND public.qr_coach_matches(player_id, coach_id));
+
+DROP POLICY IF EXISTS "evaluations_insert" ON public.evaluations;
+CREATE POLICY "evaluations_insert" ON public.evaluations
+  FOR INSERT WITH CHECK (
+    auth.uid() = coach_id AND public.qr_coach_matches(player_id, coach_id)
+  );
+
+DROP POLICY IF EXISTS "evaluations_update" ON public.evaluations;
+CREATE POLICY "evaluations_update" ON public.evaluations
+  FOR UPDATE USING (auth.uid() = coach_id)
+  WITH CHECK (auth.uid() = coach_id AND public.qr_coach_matches(player_id, coach_id));
+
+REVOKE ALL ON FUNCTION public.reject_duplicate_qr_load() FROM PUBLIC, anon, authenticated;
 
 
 -- ══════════════════════════════════════════════════════════════════════════════

@@ -3,9 +3,13 @@ import { supabase } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
+// Se lee al cargar: supabase-js borra el hash del enlace de recuperación.
+const FROM_RECOVERY_LINK = window.location.hash.includes('type=recovery');
+
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
   const [loading, setLoading] = useState(true);
+  const [recovering, setRecovering] = useState(FROM_RECOVERY_LINK);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -16,6 +20,7 @@ export function AuthProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         setUser(session?.user ?? null);
+        if (_event === 'PASSWORD_RECOVERY') setRecovering(true);
         if (_event === 'SIGNED_OUT') window.location.replace('/login');
       }
     );
@@ -33,6 +38,17 @@ export function AuthProvider({ children }) {
     if (error) throw error;
   }
 
+  async function requestPasswordReset(email) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    if (error) throw error;
+  }
+
+  async function updatePassword(password) {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+    setRecovering(false);
+  }
+
   async function signOut() {
     await supabase.auth.signOut();
   }
@@ -44,7 +60,7 @@ export function AuthProvider({ children }) {
   const login  = signIn;
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, coach, logout, login }}>
+    <AuthContext.Provider value={{ user, loading, recovering, requestPasswordReset, updatePassword, signIn, signUp, signOut, coach, logout, login }}>
       {children}
     </AuthContext.Provider>
   );

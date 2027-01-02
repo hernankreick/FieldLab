@@ -5,6 +5,7 @@ import { TeamProvider } from './context/TeamContext';
 import NavBar from './components/NavBar';
 import TeamSelector from './components/TeamSelector';
 import LoginView from './views/LoginView';
+import NewPasswordView from './views/NewPasswordView';
 
 // Lazy-loaded views — each becomes a separate chunk so recharts/jspdf
 // are never bundled into the initial JS payload.
@@ -55,7 +56,7 @@ const FALLBACK = (
 );
 
 function AppContent() {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading, recovering, signOut } = useAuth();
   const [active,   setActive]   = useState('dashboard');
   const [navParam, setNavParam] = useState(null);
   const [hideNav,  setHideNav]  = useState(false);
@@ -81,6 +82,7 @@ function AppContent() {
 
   // Gate de login
   if (!user) return <LoginView />;
+  if (recovering) return <NewPasswordView />;
 
   const View = views[active];
 

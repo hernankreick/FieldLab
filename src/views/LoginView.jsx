@@ -3,7 +3,7 @@ import { Activity, Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginView() {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, requestPasswordReset } = useAuth();
   const [tab,     setTab]     = useState('login');
   const [email,   setEmail]   = useState('');
   const [pass,    setPass]    = useState('');
@@ -11,6 +11,19 @@ export default function LoginView() {
   const [error,   setError]   = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [notice,  setNotice]  = useState('');
+
+  async function handleForgot() {
+    setError(''); setNotice('');
+    if (!email.trim()) { setError('Escribí tu email y volvé a tocar el enlace.'); return; }
+    try {
+      await requestPasswordReset(email.trim());
+      // Mismo texto exista o no la cuenta.
+      setNotice('Si ese email tiene una cuenta, te llega un enlace para cambiar la clave.');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -31,7 +44,7 @@ export default function LoginView() {
   }
 
   function switchTab(t) {
-    setTab(t); setError(''); setSuccess(false);
+    setTab(t); setError(''); setNotice(''); setSuccess(false);
   }
 
   if (success) {
@@ -136,6 +149,14 @@ export default function LoginView() {
                 <AlertCircle size={14} className="text-red-400 flex-shrink-0 mt-0.5" />
                 <p className="text-xs text-red-400">{error}</p>
               </div>
+            )}
+
+            {notice && <p className="text-xs text-green-400">{notice}</p>}
+            {tab === 'login' && (
+              <button type="button" onClick={handleForgot}
+                className="text-xs text-blue-400 hover:text-blue-300 py-1">
+                ¿Olvidaste tu clave?
+              </button>
             )}
 
             {/* Submit */}

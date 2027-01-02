@@ -182,7 +182,7 @@ export default function HooperQR({ teamId }) {
         date:         localDate(now),
         sleep, stress, fatigue,
         muscle_pain: soreness,
-        zones: Object.keys(activeZones).filter(k => activeZones[k] !== 'normal').join(',') || null,
+        zones: Object.keys(activeZones).filter(k => activeZones[k] !== 'normal').map(k => `${k}:${activeZones[k]}`).join(',') || null,
       });
       setDuplicate(res.duplicate);
       setSentAt(now);

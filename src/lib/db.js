@@ -76,7 +76,9 @@ function mapWellness(r) {
     score:       hooperIndex(r),
     timestamp:   r.date ? new Date(r.date + 'T12:00:00').getTime() : Date.now(),
     soreness:    r.muscle_pain,
-    activeZones: Object.fromEntries((r.zones ?? '').split(',').filter(Boolean).map(z => [z, 'alto'])),
+    // «zona:nivel». Los reportes anteriores y el formulario simple no traen nivel.
+    activeZones: Object.fromEntries((r.zones ?? '').split(',').filter(Boolean)
+      .map(z => { const [zone, level = 'alto'] = z.split(':'); return [zone, level]; })),
   };
 }
 

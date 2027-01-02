@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-const EMAIL    = 'test@fieldlab.com';
-const PASSWORD = 'test1234';
+// La cuenta de pruebas nunca va en el repo. Sin estas variables, las pruebas
+// con sesión se saltean. Usar una cuenta con un equipo y al menos un jugador.
+const EMAIL    = process.env.FIELDLAB_TEST_EMAIL ?? 'sin-cuenta@example.com';
+const PASSWORD = process.env.FIELDLAB_TEST_PASSWORD ?? 'sin-clave';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -24,6 +26,9 @@ async function doLogin(page) {
     return false;
   }
 }
+
+// Primer botón con chevron de la barra superior
+const teamSelector = page => page.locator('button:has(svg.lucide-chevron-down)').first();
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
@@ -55,36 +60,27 @@ test.describe('FieldLab AMS — E2E', () => {
   test('2. Dashboard shows team name and AlertBanner area', async ({ page }) => {
     const ok = await doLogin(page);
     if (!ok) {
-      test.skip(true, 'Login failed — test@fieldlab.com must be registered in Supabase');
+      test.skip(true, 'Sin FIELDLAB_TEST_EMAIL / FIELDLAB_TEST_PASSWORD válidos');
       return;
     }
 
     // Dashboard heading
     await expect(page.locator('h1:has-text("FieldLab")')).toBeVisible();
 
-    // Team selector renders (TeamSelector is always present after login)
-    await expect(
-      page.locator('button').filter({ hasText: /División|Sub|equipo/i }).first()
-    ).toBeVisible();
+    // El selector muestra el equipo activo
+    await expect(teamSelector(page)).toBeVisible();
   });
 
-  // 3 ─ Switch team ───────────────────────────────────────────────────────────
-  test('3. Switch team via dropdown — team selector opens', async ({ page }) => {
+  // 3 ─ Selector de equipos ───────────────────────────────────────────────────
+  test('3. El selector de equipos se abre', async ({ page }) => {
     const ok = await doLogin(page);
     if (!ok) {
       test.skip(true, 'Requires authenticated session');
       return;
     }
 
-    // Find and click the TeamSelector button
-    const teamBtn = page.locator('button').filter({ hasText: /División|Sub 18/i }).first();
-    await expect(teamBtn).toBeVisible({ timeout: 5000 });
-    await teamBtn.click();
-
-    // Dropdown panel with team list should appear
-    await expect(
-      page.locator('text=Primera División, text=Sub 18').first()
-    ).toBeVisible({ timeout: 3000 });
+    await teamSelector(page).click();
+    await expect(page.getByText('Nuevo equipo')).toBeVisible({ timeout: 3000 });
   });
 
   // 4 ─ Evaluaciones: Navette tab ─────────────────────────────────────────────
@@ -157,23 +153,16 @@ test.describe('FieldLab AMS — E2E', () => {
       return;
     }
 
-    // Navigate to a player profile — click the first athlete row
-    await page.click('button:has-text("Eval.")').catch(() => {});
-    await page.goto('/');
-    await page.waitForSelector('h1:has-text("FieldLab")', { timeout: 8000 });
-
-    // Click the first athlete in the roster list
-    const firstAthlete = page.locator('button').filter({ hasText: /Ramiro|Leandro|Tomás|Facundo|Agustín|Lucía|Valentina|Martín/i }).first();
-    await expect(firstAthlete).toBeVisible({ timeout: 5000 });
+    // Primera fila del plantel
+    const firstAthlete = page.locator('button').filter({ hasText: /ACWR/ }).last();
+    await expect(firstAthlete).toBeVisible({ timeout: 8000 });
     await firstAthlete.click();
 
     // Wait for PlayerProfile to load
     await page.waitForTimeout(1500);
 
     // PDF button should be visible in the header
-    await expect(
-      page.locator('button:has-text("PDF")')
-    ).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTitle('Descargar informe PDF')).toBeVisible({ timeout: 5000 });
   });
 
 });

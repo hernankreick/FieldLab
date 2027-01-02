@@ -720,6 +720,9 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
     else setStep('selector');
   }, [step, stopStream, resetCanvas]);
 
+  // Solo lo del atleta elegido: mezclar jugadores daba asimetrías falsas.
+  const shownResults = sessionResults.filter(r => (r.athleteId ?? null) === selectedAthleteId);
+
   // ── Step: selector ────────────────────────────────────────────────────────
   if (step === 'selector') {
     return (
@@ -835,8 +838,8 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {Object.entries(joint.movements).map(([movKey, mov]) => {
-                const derHas = sessionResults.some(r => r.joint === jointKey && r.movement === movKey && r.side === 'der');
-                const izqHas = sessionResults.some(r => r.joint === jointKey && r.movement === movKey && r.side === 'izq');
+                const derHas = shownResults.some(r => r.joint === jointKey && r.movement === movKey && r.side === 'der');
+                const izqHas = shownResults.some(r => r.joint === jointKey && r.movement === movKey && r.side === 'izq');
                 return (
                   <button
                     key={movKey}
@@ -869,7 +872,7 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
         ))}
 
         {/* Results shortcut */}
-        {sessionResults.length > 0 && (
+        {shownResults.length > 0 && (
           <button
             onClick={() => setStep('results')}
             style={{
@@ -879,7 +882,7 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
               marginTop: 4,
             }}
           >
-            Ver resultados de la sesión ({sessionResults.length})
+            Ver resultados de la sesión ({shownResults.length})
           </button>
         )}
       </div>
@@ -1147,8 +1150,8 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
 
   // ── Step: results ─────────────────────────────────────────────────────────
   if (step === 'results') {
-    const cadResults = sessionResults.filter(r => r.joint === 'cadera');
-    const homResults = sessionResults.filter(r => r.joint === 'hombro');
+    const cadResults = shownResults.filter(r => r.joint === 'cadera');
+    const homResults = shownResults.filter(r => r.joint === 'hombro');
     const bilateralRendered = new Set();
     const showSession = resultsTab === 'sesion' || !selectedAthleteId;
 
@@ -1214,21 +1217,21 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
             coachId={coach?.id}
             jointConfig={JOINT_CONFIG}
             athleteName={selectedAthlete?.name ?? ''}
-            refreshKey={sessionResults.length}
+            refreshKey={shownResults.length}
           />
         )}
 
         {/* Session tab */}
         {showSession && (
           <>
-            {sessionResults.length === 0 && (
+            {shownResults.length === 0 && (
               <div style={{ textAlign: 'center', color: '#475569', paddingTop: 48 }}>
                 <Ruler size={40} style={{ opacity: 0.3, margin: '0 auto 12px' }} />
                 <p>Sin mediciones guardadas en esta sesión.</p>
               </div>
             )}
 
-            <GlobalASI results={sessionResults} />
+            <GlobalASI results={shownResults} />
 
             {[['cadera', cadResults], ['hombro', homResults]].map(([jointKey, jResults]) => {
               if (!jResults.length) return null;
@@ -1265,10 +1268,10 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
                     const izq = jResults.find(r => r.movement === movKey && r.side === 'izq');
                     if (!der || !izq) return null;
                     bilateralRendered.add(key);
-                    return <BilateralPanel key={key} jointKey={jointKey} movKey={movKey} results={sessionResults} />;
+                    return <BilateralPanel key={key} jointKey={jointKey} movKey={movKey} results={shownResults} />;
                   })}
 
-                  <QuickRefTable jointKey={jointKey} results={sessionResults} />
+                  <QuickRefTable jointKey={jointKey} results={shownResults} />
                 </div>
               );
             })}

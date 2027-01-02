@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 
-const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose';
+// Misma versión que usePoseDetection y usePoseEstimation.
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404';
 
 // Landmarks por lado
 const SIDES = {
@@ -68,6 +69,38 @@ function loadScript(src) {
     s.onerror  = () => rej(new Error(`No se pudo cargar: ${src}`));
     document.head.appendChild(s);
   });
+}
+
+// ── Modelo compartido ────────────────────────────────────────────────────────
+// MediaPipe aborta si se inicializan dos Pose a la vez, y la pantalla usa este
+// hook dos veces (un tobillo cada una). Hay uno solo y no se cierra: cada uso
+// pone su onResults antes de enviar.
+let posePromise = null;
+
+async function createPose() {
+  await loadScript(`${CDN}/pose.js`);
+  const pose = new window.Pose({ locateFile: (f) => `${CDN}/${f}` });
+  pose.setOptions({
+    modelComplexity:        0,
+    smoothLandmarks:        true,
+    enableSegmentation:     false,
+    smoothSegmentation:     false,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence:  0.6,
+  });
+  let timeoutId;
+  await Promise.race([
+    pose.initialize().finally(() => clearTimeout(timeoutId)),
+    new Promise((_, rej) => {
+      timeoutId = setTimeout(() => rej(new Error('Timeout >15s')), 15000);
+    }),
+  ]);
+  return pose;
+}
+
+function getPose() {
+  posePromise ??= createPose().catch(err => { posePromise = null; throw err; });
+  return posePromise;
 }
 
 // ── Dibujar overlay en canvas sobre la foto analizada ────────────────────────
@@ -149,6 +182,7 @@ export function useLungePhoto({ side, sport = 'default' }) {
   const [capturedAngle, setCapturedAngle] = useState(null);
   const [capturedImage, setCapturedImage] = useState(null); // dataURL
   const [landmarks,     setLandmarks]     = useState(null);
+  const [noPose,        setNoPose]        = useState(false); // la última foto no se pudo medir
   const [liveAngle,     setLiveAngle]     = useState(null);
 
   const ids = SIDES[side] ?? SIDES.left;
@@ -175,43 +209,13 @@ export function useLungePhoto({ side, sport = 'default' }) {
 
   // Cargar MediaPipe al montar
   useEffect(() => {
-    let pose;
     let cancelled = false;
-    (async () => {
-      try {
-        await loadScript(`${CDN}/pose.js`);
-        // eslint-disable-next-line no-undef
-        pose = new window.Pose({ locateFile: (f) => `${CDN}/${f}` });
-        pose.setOptions({
-          modelComplexity:        0,
-          smoothLandmarks:        true,
-          enableSegmentation:     false,
-          smoothSegmentation:     false,
-          minDetectionConfidence: 0.6,
-          minTrackingConfidence:  0.6,
-        });
-        pose.onResults(onLiveResults);
-        let timeoutId;
-        await Promise.race([
-          pose.initialize().finally(() => clearTimeout(timeoutId)),
-          new Promise((_, rej) => {
-            timeoutId = setTimeout(() => rej(new Error('Timeout >15s')), 15000);
-          }),
-        ]);
-        if (!cancelled) { poseRef.current = pose; setMpLoading(false); }
-      } catch (err) {
-        if (!cancelled) {
-          setMpError(`No se pudo cargar MediaPipe: ${err.message}`);
-          setMpLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-      pose?.close?.();
-      poseRef.current = null;
-    };
-  }, [onLiveResults]);
+    getPose()
+      .then(pose => { if (!cancelled) poseRef.current = pose; })
+      .catch(err => { if (!cancelled) setMpError(`No se pudo cargar MediaPipe: ${err.message}`); })
+      .finally(() => { if (!cancelled) setMpLoading(false); });
+    return () => { cancelled = true; poseRef.current = null; };
+  }, []);
 
   // Abrir cámara (trasera o frontal)
   const startCamera = useCallback(async (facingMode = 'environment') => {
@@ -242,6 +246,7 @@ export function useLungePhoto({ side, sport = 'default' }) {
       const loop = async () => {
         if (!runningRef.current) return;
         try {
+          poseRef.current?.onResults(onLiveResults);
           if (poseRef.current && videoRef.current?.readyState >= 2 && !videoRef.current.paused) {
             await poseRef.current.send({ image: videoRef.current });
           }
@@ -256,120 +261,7 @@ export function useLungePhoto({ side, sport = 'default' }) {
         `Error al iniciar la cámara: ${err.message}`;
       setCameraError(msg);
     }
-  }, []);
-
-  // CAPTURAR FOTO: congela el frame actual y analiza la imagen estática
-  const capturePhoto = useCallback(async () => {
-    const video  = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || !poseRef.current) return;
-
-    // Pausar el loop de video
-    runningRef.current = false;
-    cancelAnimationFrame(rafRef.current);
-
-    // Capturar frame como imagen
-    const snap    = document.createElement('canvas');
-    snap.width    = video.videoWidth;
-    snap.height   = video.videoHeight;
-    snap.getContext('2d').drawImage(video, 0, 0);
-    const dataURL = snap.toDataURL('image/jpeg', 0.92);
-    setCapturedImage(dataURL);
-
-    // Analizar imagen estática con MediaPipe
-    const img = new Image();
-    img.src   = dataURL;
-    await new Promise(res => { img.onload = res; });
-
-    let resolved = false;
-    const staticHandler = (results) => {
-      if (resolved) return;
-      resolved  = true;
-      const lm  = results.poseLandmarks ?? null;
-      canvas.width  = snap.width;
-      canvas.height = snap.height;
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (lm) {
-        const knee  = lm[ids.knee];
-        const ankle = lm[ids.ankle];
-        if (knee && ankle) {
-          const ang = calcDorsiflexion(knee, ankle);
-          setCapturedAngle(ang);
-          setLandmarks(lm);
-          drawOverlay(ctx, lm, ids, ang, canvas.width, canvas.height);
-        } else {
-          setCapturedAngle(null);
-        }
-      } else {
-        setCapturedAngle(null);
-      }
-    };
-
-    poseRef.current.onResults(staticHandler);
-    await poseRef.current.send({ image: img });
-    // Restaurar handler de live
-    if (poseRef.current) poseRef.current.onResults(onLiveResults);
-  }, [ids, onLiveResults]);
-
-  // ANALIZAR FOTO CARGADA DESDE GALERÍA
-  const analyzeUpload = useCallback(async (file) => {
-    if (!poseRef.current) return;
-    setCapturedAngle(null);
-    setCapturedImage(null);
-
-    const dataURL = await new Promise((res, rej) => {
-      const reader    = new FileReader();
-      reader.onload   = e => res(e.target.result);
-      reader.onerror  = rej;
-      reader.readAsDataURL(file);
-    });
-    setCapturedImage(dataURL);
-
-    const img = new Image();
-    img.src   = dataURL;
-    await new Promise(res => { img.onload = res; });
-
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let resolved = false;
-    const handler = (results) => {
-      if (resolved) return;
-      resolved  = true;
-      const lm  = results.poseLandmarks ?? null;
-      canvas.width  = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (lm) {
-        const knee  = lm[ids.knee];
-        const ankle = lm[ids.ankle];
-        if (knee && ankle) {
-          const ang = calcDorsiflexion(knee, ankle);
-          setCapturedAngle(ang);
-          setLandmarks(lm);
-          drawOverlay(ctx, lm, ids, ang, canvas.width, canvas.height);
-        }
-      }
-    };
-    poseRef.current.onResults(handler);
-    await poseRef.current.send({ image: img });
-    if (poseRef.current) poseRef.current.onResults(onLiveResults);
-  }, [ids, onLiveResults]);
-
-  const stopCamera = useCallback(() => {
-    runningRef.current = false;
-    cancelAnimationFrame(rafRef.current);
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setIsStreaming(false);
-    setLiveAngle(null);
-  }, []);
+  }, [onLiveResults]);
 
   // Volver a retomar el stream de video después de captura
   const retake = useCallback(() => {
@@ -395,6 +287,131 @@ export function useLungePhoto({ side, sport = 'default' }) {
     rafRef.current = requestAnimationFrame(loop);
   }, [onLiveResults]);
 
+  // CAPTURAR FOTO: congela el frame actual y analiza la imagen estática
+  const capturePhoto = useCallback(async () => {
+    const video  = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !poseRef.current) return;
+    setNoPose(false);
+
+    // Pausar el loop de video
+    runningRef.current = false;
+    cancelAnimationFrame(rafRef.current);
+
+    // Capturar frame como imagen
+    const snap    = document.createElement('canvas');
+    snap.width    = video.videoWidth;
+    snap.height   = video.videoHeight;
+    snap.getContext('2d').drawImage(video, 0, 0);
+    const dataURL = snap.toDataURL('image/jpeg', 0.92);
+    setCapturedImage(dataURL);
+
+    // Analizar imagen estática con MediaPipe
+    const img = new Image();
+    img.src   = dataURL;
+    await new Promise(res => { img.onload = res; });
+
+    let resolved = false;
+    let measured = false;
+    const staticHandler = (results) => {
+      if (resolved) return;
+      resolved  = true;
+      const lm  = results.poseLandmarks ?? null;
+      canvas.width  = snap.width;
+      canvas.height = snap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (lm) {
+        const knee  = lm[ids.knee];
+        const ankle = lm[ids.ankle];
+        if (knee && ankle) {
+          measured = true;
+          const ang = calcDorsiflexion(knee, ankle);
+          setCapturedAngle(ang);
+          setLandmarks(lm);
+          drawOverlay(ctx, lm, ids, ang, canvas.width, canvas.height);
+        }
+      }
+    };
+
+    poseRef.current.onResults(staticHandler);
+    try {
+      await poseRef.current.send({ image: img });
+    } catch (err) {
+      console.error('pose.send error:', err);
+    }
+    // Restaurar handler de live
+    if (poseRef.current) poseRef.current.onResults(onLiveResults);
+    if (!measured) { setNoPose(true); retake(); } // sigue en vivo para reintentar
+  }, [ids, onLiveResults, retake]);
+
+  // ANALIZAR FOTO CARGADA DESDE GALERÍA
+  const analyzeUpload = useCallback(async (file) => {
+    if (!poseRef.current) return;
+    setNoPose(false);
+    setCapturedAngle(null);
+    setCapturedImage(null);
+
+    const dataURL = await new Promise((res, rej) => {
+      const reader    = new FileReader();
+      reader.onload   = e => res(e.target.result);
+      reader.onerror  = rej;
+      reader.readAsDataURL(file);
+    });
+    setCapturedImage(dataURL);
+
+    const img = new Image();
+    img.src   = dataURL;
+    const loaded = await new Promise(res => { img.onload = () => res(true); img.onerror = () => res(false); });
+
+    const canvas = canvasRef.current;
+    if (!loaded || !canvas) { setNoPose(true); return; }
+
+    let resolved = false;
+    let measured = false;
+    const handler = (results) => {
+      if (resolved) return;
+      resolved  = true;
+      const lm  = results.poseLandmarks ?? null;
+      canvas.width  = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (lm) {
+        const knee  = lm[ids.knee];
+        const ankle = lm[ids.ankle];
+        if (knee && ankle) {
+          measured = true;
+          const ang = calcDorsiflexion(knee, ankle);
+          setCapturedAngle(ang);
+          setLandmarks(lm);
+          drawOverlay(ctx, lm, ids, ang, canvas.width, canvas.height);
+        }
+      }
+    };
+    poseRef.current.onResults(handler);
+    try {
+      await poseRef.current.send({ image: img });
+    } catch (err) {
+      console.error('pose.send error:', err);
+    }
+    if (poseRef.current) poseRef.current.onResults(onLiveResults);
+    if (!measured) setNoPose(true);
+  }, [ids, onLiveResults]);
+
+  const stopCamera = useCallback(() => {
+    runningRef.current = false;
+    cancelAnimationFrame(rafRef.current);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setIsStreaming(false);
+    setLiveAngle(null);
+  }, []);
+
   // Reset estado para un nuevo lado
   const resetForNewSide = useCallback(() => {
     setCapturedAngle(null);
@@ -402,6 +419,7 @@ export function useLungePhoto({ side, sport = 'default' }) {
     setLiveAngle(null);
     setLandmarks(null);
     setCameraError(null);
+    setNoPose(false);
     const canvas = canvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext('2d');
@@ -430,6 +448,7 @@ export function useLungePhoto({ side, sport = 'default' }) {
     capturedAngle,
     capturedImage,
     landmarks,
+    noPose,
     startCamera,
     stopCamera,
     capturePhoto,

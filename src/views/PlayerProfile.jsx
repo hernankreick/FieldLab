@@ -2,7 +2,7 @@ import { localDate } from '../utils/date';
 import { useState, useEffect } from 'react';
 import {
   ArrowLeft, Heart, Zap, ClipboardList, Activity, Footprints,
-  ChevronDown, ChevronUp, Save, Check, Pencil, Trash2,
+  ChevronDown, ChevronUp, Save, Check, Pencil, Camera, Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import ReportButton from '../components/ReportButton';
@@ -376,7 +376,7 @@ function RowHeader() {
 
 // ── Componente principal ─────────────────────────────────────────────────────
 
-export default function PlayerProfile({ initialId, onNavigate }) {
+export default function PlayerProfile({ initialId, initialTab, onNavigate }) {
   const { coach } = useAuth();
   const { players: sbPlayers, reload } = usePlayers();
 
@@ -428,7 +428,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
     }
   }
 
-  const [activeTab,       setActiveTab]       = useState('wellness');
+  const [activeTab,       setActiveTab]       = useState(initialTab ?? 'wellness');
   const [latestWellness,  setLatestWellness]  = useState(null);
   const [wellnessHistory, setWellnessHistory] = useState([]);
   const [playerEvals,     setPlayerEvals]     = useState([]);
@@ -1101,6 +1101,14 @@ export default function PlayerProfile({ initialId, onNavigate }) {
               max={45}
               statusFn={ankleStatus}
             />
+            <button
+              type="button"
+              onClick={() => onNavigate?.('movilidadTobillo', player.id)}
+              className="w-full min-h-[44px] mt-2 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold
+                text-accent border border-accent/30 hover:bg-accent/10 transition-colors"
+            >
+              <Camera size={15} /> Medir con cámara o foto
+            </button>
             {/* Status chips */}
             {(ankle.der !== '' || ankle.izq !== '') && (
               <div className="flex gap-2 mt-2 pt-2 border-t border-white/5">

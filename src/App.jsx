@@ -59,11 +59,13 @@ function AppContent() {
   const { user, loading, recovering, signOut } = useAuth();
   const [active,   setActive]   = useState('dashboard');
   const [navParam, setNavParam] = useState(null);
+  const [navTab,   setNavTab]   = useState(null);
   const [hideNav,  setHideNav]  = useState(false);
 
-  function navigate(view, param = null) {
+  function navigate(view, param = null, tab = null) {
     setActive(view);
     setNavParam(param);
+    setNavTab(tab);
   }
 
   // Rutas públicas — sin auth, sin navbar
@@ -112,6 +114,7 @@ function AppContent() {
                   ? `${active}-${navParam}` : active}
                 onNavigate={navigate}
                 initialId={navParam}
+                initialTab={navTab}
                 onFullscreen={setHideNav}
               />
             </Suspense>

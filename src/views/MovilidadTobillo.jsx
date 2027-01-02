@@ -137,7 +137,7 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
         data:      ankleData({ izq, der, source: 'lunge_camara', mode }),
       });
       setSaved(true);
-      if (onNavigate) setTimeout(() => onNavigate('player', selAthlete), 800);
+      if (onNavigate) setTimeout(() => onNavigate('player', selAthlete, 'movilidad'), 800);
     } catch (err) {
       console.error('saveEvaluation error:', err);
       setSaveError('No se pudo guardar. Revisá la conexión e intentá de nuevo.');
@@ -342,7 +342,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
       <div className="space-y-5" style={{ paddingBottom: 24 }}>
         <div>
           <button
-            onClick={() => onNavigate?.('dashboard')}
+            onClick={() => (initialId ? onNavigate?.('player', initialId, 'movilidad') : onNavigate?.('dashboard'))}
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               background: 'none', border: 'none', cursor: 'pointer',
@@ -477,6 +477,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
               style={{
                 position: 'absolute', inset: 0,
                 width: '100%', height: '100%',
+                objectFit: 'cover', // igual que el video, para que las líneas coincidan
                 pointerEvents: 'none',
               }}
             />
@@ -593,8 +594,10 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
               backdropFilter: 'blur(12px)',
               display: 'flex', flexDirection: 'column', gap: 8,
             }}>
-              <p style={{ color: C.muted, fontSize: 12, textAlign: 'center', margin: 0 }}>
-                Posicioná al atleta en el punto máximo de flexión y tocá capturar
+              <p role="status" style={{ color: hook.noPose ? C.yellow : C.muted, fontSize: 12, textAlign: 'center', margin: 0 }}>
+                {hook.noPose
+                  ? '⚠ No se detectó la pierna en la foto. Mostrá tobillo y rodilla de costado y probá de nuevo.'
+                  : 'Posicioná al atleta en el punto máximo de flexión y tocá capturar'}
               </p>
               <button
                 onClick={hook.capturePhoto}
@@ -676,7 +679,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
   // ══════════════════════════════════════════════════════════════════════════
   if (step === 'upload_izq' || step === 'upload_der') {
     const inputId = `upload-input-${isIzq ? 'izq' : 'der'}`;
-    const analyzing = hook.capturedImage && hook.capturedAngle == null;
+    const analyzing = hook.capturedImage && hook.capturedAngle == null && !hook.noPose;
 
     return (
       <>
@@ -732,8 +735,10 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
             accept="image/*"
             id={inputId}
             style={{ display: 'none' }}
+            disabled={hook.mpLoading || !!hook.mpError}
             onChange={e => {
               if (e.target.files[0]) hook.analyzeUpload(e.target.files[0]);
+              e.target.value = ''; // permite volver a elegir la misma foto
             }}
           />
           <label htmlFor={inputId} style={{
@@ -742,6 +747,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
             background: hook.capturedImage ? C.card : C.accent,
             color: hook.capturedImage ? C.accent : '#0f172a',
             fontWeight: 700, fontSize: 14, cursor: 'pointer',
+            opacity: hook.mpLoading || hook.mpError ? 0.5 : 1,
             border: hook.capturedImage ? `1px solid ${C.border}` : 'none',
           }}>
             {hook.capturedImage ? '↻ Cambiar foto' : '🖼 Seleccionar foto'}
@@ -852,7 +858,7 @@ export default function MovilidadTobillo({ onNavigate, initialId, onFullscreen }
           )}
 
           {/* Sin poses detectadas */}
-          {hook.capturedImage && hook.capturedAngle == null && !analyzing && !hook.mpLoading && (
+          {hook.noPose && (
             <div style={{
               padding: '14px 16px', borderRadius: 14,
               background: 'rgba(234,179,8,0.1)', border: `1px solid ${C.yellow}`,

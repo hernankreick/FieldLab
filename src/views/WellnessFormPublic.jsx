@@ -71,6 +71,7 @@ export default function WellnessFormPublic() {
   const [zones,       setZones]       = useState({});   // { zona: nivel }
   const [openZone,    setOpenZone]    = useState(null); // zona eligiendo intensidad
   const [submitted,   setSubmitted]   = useState(false);
+  const [duplicate,   setDuplicate]   = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [saveError,   setSaveError]   = useState(null);
   const [coachId,    setCoachId]    = useState(null);
@@ -121,7 +122,7 @@ export default function WellnessFormPublic() {
     setLoading(true);
     setSaveError(null);
     try {
-      await saveWellnessPublic({
+      const res = await saveWellnessPublic({
         player_id:   playerId,
         coach_id:    coachId,
         date:        localDate(),
@@ -131,6 +132,7 @@ export default function WellnessFormPublic() {
         muscle_pain: form.soreness,
         zones:       Object.entries(zones).map(([id, level]) => `${id}:${level}`).join(',') || null,
       });
+      setDuplicate(res.duplicate);
       setSubmitted(true);
     } catch {
       setSaveError('No se pudo guardar. Intentá de nuevo.');
@@ -187,7 +189,14 @@ export default function WellnessFormPublic() {
       <div style={S.root}>
         <div style={S.center}>
           <div style={{ fontSize: 52, marginBottom: 14 }}>✅</div>
-          <p style={{ color: '#f8fafc', fontSize: 19, fontWeight: 700, margin: '0 0 6px' }}>Reporte enviado</p>
+          <p style={{ color: '#f8fafc', fontSize: 19, fontWeight: 700, margin: '0 0 6px' }}>
+            {duplicate ? 'Ya habías enviado el reporte de hoy' : 'Reporte enviado'}
+          </p>
+          {duplicate && (
+            <p style={{ color: '#94a3b8', fontSize: 14, margin: '0 0 6px' }}>
+              Se conserva el primero. Si algo cambió, avisale a tu entrenador.
+            </p>
+          )}
           <p style={{ color: '#94a3b8', fontSize: 15 }}>Buen entrenamiento, {playerName.split(' ')[0]}.</p>
         </div>
       </div>

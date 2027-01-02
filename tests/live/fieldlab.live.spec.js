@@ -1,7 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-const EMAIL    = 'test@fieldlab.com';
-const PASSWORD = 'test1234';
+// Suite manual contra un entorno desplegado. No corre en CI.
+// Requiere variables de entorno: E2E_BASE_URL, E2E_EMAIL y E2E_PASSWORD
+// (ver playwright.live.config.js). No escribir credenciales en este archivo.
+const EMAIL    = process.env.E2E_EMAIL;
+const PASSWORD = process.env.E2E_PASSWORD;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -55,7 +58,7 @@ test.describe('FieldLab AMS — E2E', () => {
   test('2. Dashboard shows team name and AlertBanner area', async ({ page }) => {
     const ok = await doLogin(page);
     if (!ok) {
-      test.skip(true, 'Login failed — test@fieldlab.com must be registered in Supabase');
+      test.skip(true, 'Login failed — la cuenta de E2E_EMAIL debe existir en el entorno');
       return;
     }
 

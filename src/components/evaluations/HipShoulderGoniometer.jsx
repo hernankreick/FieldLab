@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { ChevronLeft, Camera, Upload, RotateCcw, CheckCircle, Ruler } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { usePlayers } from '../../hooks/usePlayers';
+import { saveEvaluation } from '../../lib/db';
+import { localDate } from '../../utils/date';
+import { jointData } from '../../utils/mobility';
 import { getAthletes, saveAthlete, saveMobilityAssessment } from '../../utils/storage';
 import MobilityHistory from './MobilityHistory';
 
@@ -387,10 +391,22 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
   const [savedToastName,    setSavedToastName]     = useState(null);
   const [resultsTab,        setResultsTab]         = useState('sesion');
 
+  // Jugadores del equipo: se guardan en la base. Los `athletes` cargados a mano
+  // en esta pantalla existen solo en este dispositivo.
+  const { players } = usePlayers();
+  const isPlayer = players.some(p => p.id === selectedAthleteId);
+  const [saving,    setSaving]    = useState(false);
+  const [saveError, setSaveError] = useState(null);
+
   const selectedAthlete = useMemo(
-    () => athletes.find(a => a.id === selectedAthleteId) ?? null,
-    [athletes, selectedAthleteId]
+    () => [...players, ...athletes].find(a => a.id === selectedAthleteId) ?? null,
+    [players, athletes, selectedAthleteId]
   );
+
+  // Al cambiar de equipo, el jugador elegido deja de estar en la lista.
+  useEffect(() => {
+    if (selectedAthleteId && !selectedAthlete) setSelectedAthleteId(null);
+  }, [selectedAthleteId, selectedAthlete]);
 
   function handleSelectAthlete(value) {
     if (value === '__new__') {
@@ -617,8 +633,8 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
     imageReadyTimer.current = setTimeout(() => setImageReady(true), 400);
   }, []);
 
-  const saveResult = useCallback(() => {
-    if (angle == null || !selectedJoint || !selectedMovement) return;
+  const saveResult = useCallback(async () => {
+    if (angle == null || !selectedJoint || !selectedMovement || saving) return;
 
     const st = getStatus(angle, movCfg?.optimo);
 
@@ -650,10 +666,30 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
       asiPct,
     };
 
+    if (isPlayer) {
+      setSaving(true);
+      setSaveError(null);
+      try {
+        await saveEvaluation({
+          player_id: selectedAthleteId,
+          coach_id:  coach?.id,
+          date:      localDate(),
+          type:      'mobility',
+          data:      jointData(entry, `${JOINT_CONFIG[selectedJoint].label} — ${movCfg.label}`),
+        });
+      } catch (err) {
+        console.error('saveEvaluation error:', err);
+        setSaveError('No se pudo guardar. Revisá la conexión e intentá de nuevo.');
+        return; // queda en la foto marcada para reintentar
+      } finally {
+        setSaving(false);
+      }
+    }
+
     const next = [entry, ...sessionResults].slice(0, 100);
     setSessionResults(next);
 
-    if (selectedAthleteId) {
+    if (selectedAthleteId && !isPlayer) {
       saveMobilityAssessment(entry, coach?.id);
     }
 
@@ -670,7 +706,7 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
     setImageReady(false);
     setResultsTab('sesion');
     setStep('results');
-  }, [angle, selectedJoint, selectedMovement, selectedSide, movCfg, sessionResults, selectedAthleteId, selectedAthlete, coach, resetCanvas, defaultJoint]);
+  }, [angle, selectedJoint, selectedMovement, selectedSide, movCfg, sessionResults, selectedAthleteId, selectedAthlete, isPlayer, saving, coach, resetCanvas, defaultJoint]);
 
   const handleBack = useCallback(() => {
     stopStream();
@@ -720,8 +756,15 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
               }}
             >
               <option value="">Sin atleta / evaluación rápida</option>
-              {athletes.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              <option value="__new__">+ Nuevo atleta...</option>
+              {players.length > 0 && (
+                <optgroup label="Jugadores del equipo">
+                  {players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </optgroup>
+              )}
+              <optgroup label="Solo en este dispositivo">
+                {athletes.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                <option value="__new__">+ Nuevo atleta...</option>
+              </optgroup>
             </select>
             <span style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: '#64748b', pointerEvents: 'none', fontSize: 10 }}>▼</span>
           </div>
@@ -1088,12 +1131,15 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
             </button>
             <button
               onClick={saveResult}
-              disabled={!isFull || angle === null}
+              disabled={!isFull || angle === null || saving}
               style={actionBtnStyle(isFull && angle !== null ? '#059669' : '#1e293b', isFull && angle !== null ? '#fff' : '#475569')}
             >
-              <CheckCircle size={14} /> Guardar
+              <CheckCircle size={14} /> {saving ? 'Guardando…' : 'Guardar'}
             </button>
           </div>
+          {saveError && (
+            <p role="alert" style={{ color: '#ef4444', fontSize: 12, textAlign: 'center', margin: '8px 0 0' }}>{saveError}</p>
+          )}
         </div>
       </div>
     );
@@ -1164,6 +1210,7 @@ export default function HipShoulderGoniometer({ onNavigate, onFullscreen, defaul
         {!showSession && selectedAthleteId && (
           <MobilityHistory
             athleteId={selectedAthleteId}
+            fromDb={isPlayer}
             coachId={coach?.id}
             jointConfig={JOINT_CONFIG}
             athleteName={selectedAthlete?.name ?? ''}

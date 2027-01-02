@@ -27,8 +27,7 @@ async function doLogin(page) {
   }
 }
 
-// Primer botón con chevron de la barra superior
-const teamSelector = page => page.locator('button:has(svg.lucide-chevron-down)').first();
+const teamSelector = page => page.getByTestId('team-selector');
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 

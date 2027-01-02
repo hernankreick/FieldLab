@@ -2,6 +2,9 @@ import { localDate } from '../utils/date';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Camera, Upload, RotateCcw, CheckCircle, ChevronLeft, Ruler, Activity, PersonStanding, Zap, LayoutGrid } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePlayers } from '../hooks/usePlayers';
+import { saveEvaluation } from '../lib/db';
+import { ankleData, asymmetryPct } from '../utils/mobility';
 import { useGoniometer } from '../hooks/useGoniometer';
 import GoniometerCanvas from '../components/GoniometerCanvas';
 import HipShoulderGoniometer from '../components/evaluations/HipShoulderGoniometer';
@@ -123,6 +126,59 @@ function StatusPill({ angle, normalMin, normal }) {
   );
 }
 
+// Elige el jugador y guarda la medición en la base.
+function SaveToPlayer({ coachId, data, label, onSaved }) {
+  const { players, loading } = usePlayers();
+  const [playerId, setPlayerId] = useState('');
+  const [status,   setStatus]   = useState('idle'); // idle | saving | saved | error
+
+  async function save() {
+    if (!playerId || status === 'saving' || status === 'saved') return;
+    setStatus('saving');
+    try {
+      await saveEvaluation({
+        player_id: playerId, coach_id: coachId, date: localDate(), type: 'mobility', data,
+      });
+      setStatus('saved');
+      onSaved?.();
+    } catch (err) {
+      console.error('saveEvaluation error:', err);
+      setStatus('error');
+    }
+  }
+
+  const disabled = !playerId || status === 'saving' || status === 'saved';
+  return (
+    <div className="bg-slate-800 border border-slate-700 rounded-xl p-3.5 space-y-3">
+      <label className="block text-slate-400 text-xs font-semibold">
+        JUGADOR
+        <select
+          value={playerId}
+          disabled={status === 'saving' || status === 'saved'}
+          onChange={e => setPlayerId(e.target.value)}
+          className="mt-1.5 w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-normal text-slate-100"
+        >
+          <option value="">{loading ? 'Cargando…' : players.length ? 'Elegí un jugador…' : 'No hay jugadores en el equipo'}</option>
+          {players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <button
+        onClick={save}
+        disabled={disabled}
+        className={`w-full rounded-xl py-3 font-bold text-sm transition-colors ${
+          status === 'saved' ? 'bg-emerald-900/60 text-emerald-300' : 'bg-sky-400 text-slate-900 disabled:opacity-50'}`}
+      >
+        {status === 'saving' ? 'Guardando…' : status === 'saved' ? '✓ Guardado en el perfil' : label}
+      </button>
+      {status === 'error' && (
+        <p role="alert" className="text-xs text-red-400 text-center">
+          No se pudo guardar. Revisá la conexión e intentá de nuevo.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function GoniometroView({ onNavigate, onFullscreen }) {
   const { coach } = useAuth();
   const [step, setStep] = useState('selector');
@@ -143,7 +199,6 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
   const [countdown,        setCountdown]        = useState(null);
   const [bilateralResults, setBilateralResults] = useState({});
   const [transitionMsg,    setTransitionMsg]    = useState(null);
-  const [selectedAthlete,  setSelectedAthlete]  = useState('');
   const [selectedFamily,   setSelectedFamily]   = useState(null);
 
   const videoRef             = useRef(null);
@@ -336,7 +391,7 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
     if (selectedTest.id === 'dorsiflex_izq') {
       setBilateralResults(prev => ({ ...prev, dorsiflex_izq: gonio.angle }));
       clearTimeout(transitionTimerRef.current);
-      setTransitionMsg('✓ Tobillo izquierdo guardado — ahora el derecho');
+      setTransitionMsg('✓ Tobillo izquierdo medido — ahora el derecho');
       transitionTimerRef.current = setTimeout(() => setTransitionMsg(null), 2500);
       setSelectedTest(TEST_CONFIGS.find(t => t.id === 'dorsiflex_der'));
       setImageSrc(null);
@@ -791,7 +846,7 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
   if (step === 'resumen_bilateral') {
     const izq = bilateralResults.dorsiflex_izq ?? 0;
     const der = bilateralResults.dorsiflex_der ?? 0;
-    const asimetria = Math.round(Math.abs(izq - der) / Math.max(izq, der, 1) * 100);
+    const asimetria = asymmetryPct(izq, der);
     const izqColor = izq >= 35 ? '#22c55e' : izq >= 25 ? '#eab308' : '#ef4444';
     const derColor = der >= 35 ? '#22c55e' : der >= 25 ? '#eab308' : '#ef4444';
     const symColor = asimetria >= 15 ? '#ef4444' : asimetria >= 10 ? '#eab308' : '#22c55e';
@@ -809,7 +864,6 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
 
     const resetBilateral = () => {
       setBilateralResults({});
-      setSelectedAthlete('');
       gonio.reset();
       setImageSrc(null);
       setSelectedTest(null);
@@ -869,33 +923,13 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
           <p style={{ color: '#cbd5e1', fontSize: 12, margin: 0, lineHeight: 1.6 }}>{clinical}</p>
         </div>
 
-        {/* Athlete label */}
-        <div style={{ background: '#1e293b', border: '1px solid #334155', borderRadius: 12, padding: '12px 14px' }}>
-          <label style={{ color: '#94a3b8', fontSize: 11, display: 'block', marginBottom: 6, fontWeight: 600 }}>ATLETA (OPCIONAL)</label>
-          <input
-            type="text"
-            placeholder="Nombre del atleta"
-            value={selectedAthlete}
-            onChange={e => setSelectedAthlete(e.target.value)}
-            style={{ width: '100%', background: '#273347', border: '1px solid #334155', borderRadius: 8, padding: '8px 10px', color: '#e2e8f0', fontSize: 13, boxSizing: 'border-box' }}
-          />
-        </div>
+        <SaveToPlayer
+          coachId={coach?.id}
+          label="Guardar resultado bilateral"
+          data={ankleData({ izq, der, source: 'goniometro' })}
+        />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button
-            onClick={() => {
-              try {
-                localStorage.setItem(
-                  `fieldlab_${coach?.id ?? 'guest'}_gonio_bilateral_tobillo_${Date.now()}`,
-                  JSON.stringify({ izq, der, asimetria, athlete: selectedAthlete, fecha: localDate() })
-                );
-              } catch {}
-              resetBilateral();
-            }}
-            style={{ padding: '14px', borderRadius: 12, border: 'none', background: '#38bdf8', color: '#0f172a', fontWeight: 700, fontSize: 15, cursor: 'pointer' }}
-          >
-            Guardar resultado bilateral
-          </button>
           <button
             onClick={resetBilateral}
             style={{ padding: '13px', borderRadius: 12, border: '1px solid #334155', background: 'transparent', color: '#94a3b8', fontSize: 14, cursor: 'pointer' }}
@@ -920,6 +954,17 @@ export default function GoniometroView({ onNavigate, onFullscreen }) {
             : last?.normalMin != null && <p className="text-slate-500 text-xs">Normal: ≥{last.normalMin}°</p>
           }
         </div>
+
+        {last && (
+          <SaveToPlayer
+            key={last.id}
+            coachId={coach?.id}
+            label="Guardar en el perfil"
+            data={last.testId === 'dorsiflex_der'
+              ? ankleData({ der: last.angle, source: 'goniometro' })
+              : { source: 'goniometro', label: last.testLabel, testId: last.testId, angle: last.angle }}
+          />
+        )}
 
         <div className="flex gap-3">
           <button

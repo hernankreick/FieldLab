@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
-import { getTeams, createTeam } from '../lib/db';
+import { getTeams, createTeam, updateTeam, deleteTeam } from '../lib/db';
 
 const TeamContext = createContext(null);
 
@@ -29,7 +29,8 @@ export function TeamProvider({ children }) {
 
   function switchTeam(id) {
     setActiveTeamId(id);
-    localStorage.setItem('fieldlab_active_team', id);
+    if (id) localStorage.setItem('fieldlab_active_team', id);
+    else localStorage.removeItem('fieldlab_active_team');
   }
 
   // Lanza si no se pudo guardar: nunca simular un equipo que no está en la base.
@@ -41,17 +42,20 @@ export function TeamProvider({ children }) {
     return newTeam;
   }
 
-  function removeTeam(id) {
-    setTeams(prev => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter(t => t.id !== id);
-      if (activeTeamId === id) switchTeam(next[0].id);
-      return next;
-    });
+  async function editTeam(id, changes) {
+    const updated = await updateTeam(id, changes);
+    setTeams(prev => prev.map(t => (t.id === id ? updated : t)));
+  }
+
+  async function removeTeam(id) {
+    await deleteTeam(id);
+    const next = teams.filter(t => t.id !== id);
+    setTeams(next);
+    if (activeTeam?.id === id) switchTeam(next[0]?.id ?? null);
   }
 
   return (
-    <TeamContext.Provider value={{ teams, activeTeam, activeTeamId, switchTeam, addTeam, removeTeam }}>
+    <TeamContext.Provider value={{ teams, activeTeam, activeTeamId, switchTeam, addTeam, editTeam, removeTeam }}>
       {children}
     </TeamContext.Provider>
   );

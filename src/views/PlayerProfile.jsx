@@ -18,6 +18,7 @@ import { cn } from '../utils/cn';
 import { getMetricStatus } from '../utils/thresholds';
 import { saveEvaluation, getEvaluations, getWellness, updatePlayer, deletePlayer } from '../lib/db';
 import { acwrFromLoads, ACWR_MIN_HISTORY_DAYS } from '../utils/calculations';
+import { mergeMobility, mobilityMeasurements } from '../utils/mobility';
 import { supabase } from '../lib/supabase';
 import { usePlayers } from '../hooks/usePlayers';
 
@@ -445,6 +446,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
   const [shoulder, setShoulder] = useState(MOBILITY_DEFAULTS.shoulder);
   const [fms,      setFms]      = useState(MOBILITY_DEFAULTS.fms);
   const [lastSaved, setLastSaved] = useState(null);
+  const [measurements, setMeasurements] = useState([]);
   const [saving,   setSaving]   = useState(false);
   const [saveDone, setSaveDone] = useState(false);
   const [sprintData, setSprintData] = useState(null);
@@ -503,12 +505,13 @@ export default function PlayerProfile({ initialId, onNavigate }) {
         const lastMob = evals?.find(e => e.type === 'mobility');
         if (lastMob) {
           setLastSaved(lastMob.date);
-          const d = lastMob.data ?? {};
-          if (d.ankle)    setAnkle(prev => ({ ...MOBILITY_DEFAULTS.ankle,    ...d.ankle    }));
-          if (d.hip)      setHip(prev   => ({ ...MOBILITY_DEFAULTS.hip,      ...d.hip      }));
-          if (d.shoulder) setShoulder(prev => ({ ...MOBILITY_DEFAULTS.shoulder, ...d.shoulder }));
-          if (d.fms)      setFms(prev   => ({ ...MOBILITY_DEFAULTS.fms,      ...d.fms      }));
+          const d = mergeMobility(evals);
+          setAnkle({ ...MOBILITY_DEFAULTS.ankle, ...d.ankle });
+          setHip({ ...MOBILITY_DEFAULTS.hip, ...d.hip });
+          setShoulder({ ...MOBILITY_DEFAULTS.shoulder, ...d.shoulder });
+          setFms({ ...MOBILITY_DEFAULTS.fms, ...d.fms });
         }
+        setMeasurements(mobilityMeasurements(evals));
         const sprints = {};
         for (const type of ['sprint10', 'sprint20', 'sprint30']) {
           const found = evals?.find(e => e.type === type);
@@ -1078,7 +1081,7 @@ export default function PlayerProfile({ initialId, onNavigate }) {
           {/* Last saved indicator */}
           {lastSaved && (
             <p className="text-xs text-slate-500 text-right">
-              Última evaluación guardada: <span className="text-slate-300">{formatDate(lastSaved)}</span>
+              Última evaluación guardada: <span className="text-slate-300">{formatDate(`${lastSaved}T12:00:00`)}</span>
             </p>
           )}
 
@@ -1262,6 +1265,20 @@ export default function PlayerProfile({ initialId, onNavigate }) {
             : saveDone ? <><Check size={16} /> Guardado</>
             : <><Save size={16} /> Guardar evaluación</>}
           </button>
+
+          {measurements.length > 0 && (
+            <Card title="Mediciones con cámara y goniómetro">
+              {measurements.slice(0, 10).map(m => (
+                <div key={m.id} className="flex items-center justify-between gap-3 py-2 border-b border-white/5 last:border-0">
+                  <div className="min-w-0">
+                    <p className="text-sm text-slate-200">{m.label}</p>
+                    <p className="text-xs text-slate-500">{formatDate(`${m.date}T12:00:00`)}</p>
+                  </div>
+                  <span className="text-sm font-data font-semibold text-accent shrink-0">{m.value}</span>
+                </div>
+              ))}
+            </Card>
+          )}
         </div>
       )}
 

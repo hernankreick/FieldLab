@@ -13,7 +13,7 @@ import { hooperIndex } from '../utils/hooper';
 import ReportButton from '../components/ReportButton';
 import AlertBanner from '../components/AlertBanner';
 import { acwrStatus, lsiStatus } from '../utils/biomechanics';
-import { acwrFromLoads } from '../utils/calculations';
+import { acwrFromLoads, teamAcwrTrend, ACWR_MIN_HISTORY_DAYS } from '../utils/calculations';
 import { getTeamAlerts } from '../utils/alerts';
 import { useAuth } from '../context/AuthContext';
 import { useTeam } from '../context/TeamContext';
@@ -182,6 +182,8 @@ export default function Dashboard({ onNavigate }) {
   const loadTrendData = useCallback(async () => {
     if (!activeTeam?.id) return;
     setTrendLoading(true);
+    setTeamHistory([]); // no mostrar la tendencia del equipo anterior
+    setHooperHistory([]);
     try {
       const players = await getPlayers(activeTeam.id);
       if (!players?.length) return;
@@ -191,46 +193,13 @@ export default function Dashboard({ onNavigate }) {
       const dateStr = (d) => localDate(d);
       const daysAgo = (n) => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };
 
-      // ACWR histórico del equipo (28 días)
-      const { data: loadsData } = await supabase
-        .from('loads')
-        .select('date, value, player_id')
-        .in('player_id', playerIds)
-        .gte('date', dateStr(daysAgo(28)))
-        .order('date', { ascending: true });
-
-      if (loadsData?.length > 0) {
-        const byDate = {};
-        loadsData.forEach(r => {
-          if (!byDate[r.date]) byDate[r.date] = [];
-          byDate[r.date].push(Number(r.value));
-        });
-
-        const series = Array.from({ length: 28 }, (_, i) => {
-          const date = dateStr(daysAgo(27 - i));
-          const vals = byDate[date] ?? [];
-          return {
-            date,
-            label: new Date(date + 'T12:00:00')
-              .toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }),
-            load: vals.length > 0
-              ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length)
-              : 0,
-          };
-        });
-
-        const seriesWithACWR = series.map((point, i) => {
-          if (i < 7) return { ...point, acwr: null };
-          const acute7   = series.slice(i - 6, i + 1).reduce((s, d) => s + d.load, 0) / 7;
-          const chronic28 = i >= 27
-            ? series.slice(0, 28).reduce((s, d) => s + d.load, 0) / 28
-            : series.slice(0, i + 1).reduce((s, d) => s + d.load, 0) / (i + 1);
-          const acwr = chronic28 > 0 ? acute7 / chronic28 : null;
-          return { ...point, acwr: acwr !== null ? Math.round(acwr * 100) / 100 : null };
-        });
-
-        setTeamHistory(seriesWithACWR);
-      }
+      // ACWR histórico del equipo: 28 días, más los 27 previos que necesita el primero
+      const loadsMap = await getLoadsBatch(playerIds, 28 + 27);
+      setTeamHistory(teamAcwrTrend(loadsMap, 28, today).map(p => ({
+        ...p,
+        label: new Date(p.date + 'T12:00:00')
+          .toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }),
+      })));
 
       // Hooper histórico del equipo (14 días)
       const { data: wellnessData } = await supabase
@@ -546,14 +515,13 @@ export default function Dashboard({ onNavigate }) {
           <Card title="ACWR del Equipo — 28 días" icon={TrendingUp}>
             {teamHistory.filter(d => d.acwr !== null).length === 0 ? (
               <p className="text-sm text-slate-500 text-center py-6">
-                Sin datos de carga suficientes (mínimo 7 días)
+                Sin datos de carga suficientes (mínimo {ACWR_MIN_HISTORY_DAYS} días)
               </p>
             ) : (
               <>
                 {(() => {
-                  const withACWR = teamHistory.filter(d => d.acwr !== null);
-                  const current  = withACWR[withACWR.length - 1]?.acwr ?? null;
-                  const prev     = withACWR[withACWR.length - 8]?.acwr ?? null;
+                  const current  = teamHistory[teamHistory.length - 1]?.acwr ?? null;
+                  const prev     = teamHistory[teamHistory.length - 8]?.acwr ?? null;
                   const trend    = current && prev
                     ? current > prev + 0.05 ? 'up'
                     : current < prev - 0.05 ? 'down'
@@ -604,7 +572,7 @@ export default function Dashboard({ onNavigate }) {
                       contentStyle={{ background: '#1e293b', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '0.75rem', fontSize: 12 }}
                       labelStyle={{ color: '#f8fafc' }}
                       itemStyle={{ color: '#38bdf8' }}
-                      formatter={(v) => [v?.toFixed(2), 'ACWR']}
+                      formatter={(v, _, p) => [`${v?.toFixed(2)} (${p.payload.count} jugador${p.payload.count !== 1 ? 'es' : ''})`, 'ACWR']}
                     />
                     <ReferenceLine y={0.8} stroke="#22c55e" strokeDasharray="3 3"
                       label={{ value: '0.8', fill: '#22c55e', fontSize: 9, position: 'left' }} />
@@ -619,7 +587,7 @@ export default function Dashboard({ onNavigate }) {
                 </ResponsiveContainer>
 
                 <p className="text-[10px] text-slate-600 mt-1 text-center">
-                  Promedio del equipo · Verde 0.8–1.3 · Riesgo &gt;1.5
+                  Promedio del ACWR de cada jugador · Verde 0.8–1.3 · Riesgo &gt;1.5
                 </p>
               </>
             )}

@@ -94,7 +94,7 @@ function AppContent() {
         <div className="flex-1 flex flex-col min-h-screen">
           {!hideNav && (
             <div className="px-4 pt-3 max-w-2xl mx-auto w-full flex items-center justify-between gap-3">
-              <TeamSelector />
+              <TeamSelector onDeleted={() => navigate('dashboard')} />
               <button
                 onClick={signOut}
                 className="flex items-center gap-1.5 text-sm text-slate-400 hover:text-slate-200 transition-colors"

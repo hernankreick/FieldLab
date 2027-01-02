@@ -1,9 +1,10 @@
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useEffect, useMemo, Fragment } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
   ReferenceLine, BarChart, Bar, Cell,
 } from 'recharts';
 import { getMobilityAssessments } from '../../utils/storage';
+import { getEvaluations } from '../../lib/db';
 
 function statusColor(status) {
   if (status === 'NORMAL') return '#22c55e';
@@ -24,19 +25,37 @@ function DotIzq({ cx, cy, payload }) {
   return <circle cx={cx} cy={cy} r={5} fill={c} stroke="#0f172a" strokeWidth={1.5} />;
 }
 
-export default function MobilityHistory({ athleteId, coachId, jointConfig, athleteName, refreshKey }) {
+export default function MobilityHistory({ athleteId, fromDb = false, coachId, jointConfig, athleteName, refreshKey }) {
   const jointKeys = Object.keys(jointConfig);
   const [selJoint, setSelJoint] = useState(jointKeys[0]);
   const [selMovement, setSelMovement] = useState(
     Object.keys(jointConfig[jointKeys[0]].movements)[0]
   );
 
-  const allRecs = useMemo(
-    () => getMobilityAssessments(athleteId, coachId),
-    // refreshKey included so the memo re-runs whenever a new assessment is saved
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [athleteId, coachId, refreshKey]
-  );
+  const [allRecs,   setAllRecs]   = useState([]);
+  const [loadState, setLoadState] = useState('loading'); // loading | ok | error
+
+  // refreshKey: vuelve a leer cuando se guarda una medición nueva.
+  useEffect(() => {
+    if (!fromDb) {
+      setAllRecs(getMobilityAssessments(athleteId, coachId));
+      setLoadState('ok');
+      return;
+    }
+    let cancelled = false;
+    setAllRecs([]);
+    setLoadState('loading');
+    getEvaluations(athleteId)
+      .then(evals => {
+        if (cancelled) return;
+        setAllRecs(evals
+          .filter(e => e.type === 'mobility' && e.data?.measurement)
+          .map(e => ({ id: e.id, date: e.date, ...e.data.measurement })));
+        setLoadState('ok');
+      })
+      .catch(() => { if (!cancelled) setLoadState('error'); });
+    return () => { cancelled = true; };
+  }, [athleteId, coachId, fromDb, refreshKey]);
 
   const sessionDates = useMemo(() => {
     const s = new Set(allRecs.map(r => r.date.slice(0, 10)));
@@ -89,7 +108,11 @@ export default function MobilityHistory({ athleteId, coachId, jointConfig, athle
   if (!allRecs.length) {
     return (
       <div style={{ textAlign: 'center', color: '#475569', paddingTop: 32 }}>
-        <p style={{ margin: 0 }}>No hay historial registrado para {athleteName}.</p>
+        <p style={{ margin: 0 }}>
+          {loadState === 'loading' ? 'Cargando historial…'
+            : loadState === 'error' ? 'No se pudo cargar el historial. Revisá la conexión.'
+            : `No hay historial registrado para ${athleteName}.`}
+        </p>
       </div>
     );
   }

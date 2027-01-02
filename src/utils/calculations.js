@@ -132,3 +132,24 @@ export function acwrFromLoads(rows, today = new Date()) {
   if (first === -1 || series.length - first < ACWR_MIN_HISTORY_DAYS) return null;
   return calcACWR(series);
 }
+
+// Tendencia ACWR del equipo: para cada uno de los últimos `days` días, el
+// promedio del ACWR de cada jugador (el mismo cálculo del perfil y del plantel).
+// loadsByPlayer: { [playerId]: [{ date, value }] }, con 27 días previos al primero
+// para que cada punto tenga su ventana completa de 28.
+// acwr es null los días en que ningún jugador llega al historial mínimo.
+export function teamAcwrTrend(loadsByPlayer, days = 28, today = new Date()) {
+  const players = Object.values(loadsByPlayer ?? {});
+  return Array.from({ length: days }, (_, i) => {
+    const day = new Date(today);
+    day.setDate(day.getDate() - (days - 1 - i));
+    const ratios = players
+      .map(rows => acwrFromLoads(rows, day)?.ratio)
+      .filter(r => r != null);
+    return {
+      date:  localDate(day),
+      acwr:  ratios.length ? ratios.reduce((s, r) => s + r, 0) / ratios.length : null,
+      count: ratios.length,
+    };
+  });
+}

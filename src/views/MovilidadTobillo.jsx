@@ -1,4 +1,6 @@
 import { localDate } from '../utils/date';
+import { ankleData, asymmetryPct } from '../utils/mobility';
+import { saveEvaluation } from '../lib/db';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft }   from 'lucide-react';
 import { useAuth }     from '../context/AuthContext';
@@ -31,10 +33,6 @@ function angleInterp(a) {
   if (a >= 35) return 'Rango óptimo. Sin restricción funcional.';
   if (a >= 25) return 'Restricción leve. Puede afectar la mecánica de carrera y COD.';
   return 'Restricción significativa. Riesgo aumentado de lesión de rodilla y tobillo.';
-}
-
-function todayStr() {
-  return localDate();
 }
 
 // ── Spinner ───────────────────────────────────────────────────────────────────
@@ -110,11 +108,13 @@ function SideCard({ label, angle }) {
 // ── Pantalla de resumen final ─────────────────────────────────────────────────
 function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onRestart }) {
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [selAthlete, setSelAthlete] = useState(initialId ? String(initialId) : '');
   const { players } = usePlayers();
 
   const asimetria   = izq && der
-    ? Math.round(Math.abs(izq - der) / Math.max(izq, der) * 100)
+    ? asymmetryPct(izq, der)
     : null;
   const asimSt  = asimetria >= 15 ? 'danger' : asimetria >= 10 ? 'warning' : 'ok';
   const asimCol = asimSt === 'danger' ? C.red : asimSt === 'warning' ? C.yellow : C.green;
@@ -124,24 +124,26 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
     ? 'rgba(234,179,8,0.12)'
     : 'rgba(34,197,94,0.12)';
 
-  function handleSave() {
-    const aid = selAthlete || 'generic';
-    const key = `fieldlab_${coachId}_mobility_${aid}_tobillo_${todayStr()}`;
-    const data = {
-      izq, der,
-      asimetria,
-      mode,
-      timestamp: new Date().toISOString(),
-      athleteId: aid,
-    };
+  async function handleSave() {
+    if (!selAthlete || saving) return;
+    setSaving(true);
+    setSaveError(null);
     try {
-      localStorage.setItem(key, JSON.stringify(data));
+      await saveEvaluation({
+        player_id: selAthlete,
+        coach_id:  coachId,
+        date:      localDate(),
+        type:      'mobility',
+        data:      ankleData({ izq, der, source: 'lunge_camara', mode }),
+      });
       setSaved(true);
-      // Si hay atleta, volver al perfil después de guardar
-      if (aid !== 'generic' && onNavigate) {
-        setTimeout(() => onNavigate('player', aid), 800);
-      }
-    } catch { /* storage lleno */ }
+      if (onNavigate) setTimeout(() => onNavigate('player', selAthlete), 800);
+    } catch (err) {
+      console.error('saveEvaluation error:', err);
+      setSaveError('No se pudo guardar. Revisá la conexión e intentá de nuevo.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -212,7 +214,7 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
               color: C.text, fontSize: 14,
             }}
           >
-            <option value="">Sin atleta asociado</option>
+            <option value="">Elegí un atleta…</option>
             {players.map(p => (
               <option key={p.id} value={String(p.id)}>{p.name}</option>
             ))}
@@ -222,12 +224,13 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
 
       {/* Guardar / Guardado */}
       {!saved ? (
-        <button onClick={handleSave} style={{
+        <button onClick={handleSave} disabled={!selAthlete || saving} style={{
+          opacity: !selAthlete || saving ? 0.5 : 1,
           width: '100%', padding: '14px 0', borderRadius: 14,
           border: 'none', background: C.accent, color: '#0f172a',
           fontWeight: 700, fontSize: 15, cursor: 'pointer',
         }}>
-          💾 Guardar resultado
+          {saving ? 'Guardando…' : selAthlete ? '💾 Guardar resultado' : 'Elegí un atleta para guardar'}
         </button>
       ) : (
         <div style={{
@@ -237,6 +240,10 @@ function SummaryScreen({ izq, der, mode, coachId, initialId, onNavigate, onResta
         }}>
           ✓ Guardado correctamente
         </div>
+      )}
+
+      {saveError && (
+        <p role="alert" style={{ color: C.red, fontSize: 13, textAlign: 'center', margin: 0 }}>{saveError}</p>
       )}
 
       <button onClick={onRestart} style={{

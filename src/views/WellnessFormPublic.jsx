@@ -14,13 +14,22 @@ const PAIN_ZONES = [
   { id: 'hombro_der',  label: 'Hombro der'       },
   { id: 'hombro_izq',  label: 'Hombro izq'       },
   { id: 'lumbar',      label: 'Lumbar'           },
-  { id: 'gluteo_der',  label: 'Glúteo der'       },
-  { id: 'gluteo_izq',  label: 'Glúteo izq'       },
+  { id: 'gluteo_mayor_der',  label: 'Glúteo der'       },
+  { id: 'gluteo_mayor_izq',  label: 'Glúteo izq'       },
   { id: 'isquio_der',  label: 'Isquiotibial der' },
   { id: 'isquio_izq',  label: 'Isquiotibial izq' },
   { id: 'rodilla_der', label: 'Rodilla der'      },
   { id: 'rodilla_izq', label: 'Rodilla izq'      },
 ];
+
+// Los mismos niveles y colores del mapa corporal.
+const LEVELS = [
+  { id: 'leve',     label: 'Leve',     color: '#38bdf8' },
+  { id: 'moderado', label: 'Moderado', color: '#f59e0b' },
+  { id: 'alto',     label: 'Alto',     color: '#f97316' },
+  { id: 'muy_alto', label: 'Severo',   color: '#ef4444' },
+];
+const LEVEL = Object.fromEntries(LEVELS.map(l => [l.id, l]));
 
 const S = {
   root:    { background: '#0f172a', minHeight: '100vh', padding: '1rem', fontFamily: 'system-ui, -apple-system, sans-serif' },
@@ -42,13 +51,13 @@ const S = {
   center:    { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', textAlign: 'center', padding: '2rem' },
 };
 
-function zoneBtn(active) {
+function zoneBtn(color, open) {
   return {
-    background:   active ? 'rgba(239,68,68,0.15)' : 'rgba(255,255,255,0.04)',
-    border:       `1px solid ${active ? '#ef4444' : 'rgba(255,255,255,0.08)'}`,
-    borderRadius: 10, padding: '7px 6px',
-    color:        active ? '#ef4444' : '#64748b',
-    fontSize:     11, fontWeight: 600, cursor: 'pointer',
+    background:   color ? `${color}26` : 'rgba(255,255,255,0.04)',
+    border:       `1px solid ${color ?? (open ? '#e2e8f0' : 'rgba(255,255,255,0.08)')}`,
+    borderRadius: 10, padding: '7px 6px', minHeight: 44,
+    color:        color ?? (open ? '#e2e8f0' : '#94a3b8'),
+    fontSize:     12, fontWeight: 600, cursor: 'pointer',
     textAlign:    'center', transition: 'all 0.15s',
   };
 }
@@ -59,7 +68,8 @@ export default function WellnessFormPublic() {
   const playerName = params.get('player_name') ?? 'Jugador';
 
   const [form,        setForm]        = useState({ sleep: 5, stress: 2, fatigue: 2, soreness: 2 });
-  const [zones,       setZones]       = useState({});
+  const [zones,       setZones]       = useState({});   // { zona: nivel }
+  const [openZone,    setOpenZone]    = useState(null); // zona eligiendo intensidad
   const [submitted,   setSubmitted]   = useState(false);
   const [loading,     setLoading]     = useState(false);
   const [saveError,   setSaveError]   = useState(null);
@@ -85,12 +95,13 @@ export default function WellnessFormPublic() {
     setForm(prev => ({ ...prev, [key]: Number(val) }));
   }
 
-  function toggleZone(id) {
+  function setZoneLevel(id, level) {
     setZones(prev => {
       const next = { ...prev };
-      if (next[id]) delete next[id]; else next[id] = 'alto';
+      if (level) next[id] = level; else delete next[id];
       return next;
     });
+    setOpenZone(null);
   }
 
   function retry() {
@@ -118,7 +129,7 @@ export default function WellnessFormPublic() {
         stress:      form.stress,
         fatigue:     form.fatigue,
         muscle_pain: form.soreness,
-        zones:       Object.keys(zones).filter(k => zones[k]).join(',') || null,
+        zones:       Object.entries(zones).map(([id, level]) => `${id}:${level}`).join(',') || null,
       });
       setSubmitted(true);
     } catch {
@@ -221,18 +232,45 @@ export default function WellnessFormPublic() {
 
           {/* Pain zones */}
           <div style={S.card}>
-            <p style={S.section}>Zonas de dolor — tocá si aplica</p>
+            <p style={S.section}>Zonas de dolor — tocá la zona y elegí cuánto duele</p>
             <div style={S.zoneGrid}>
-              {PAIN_ZONES.map(({ id, label }) => (
-                <button
-                  key={id} type="button"
-                  onClick={() => toggleZone(id)}
-                  style={zoneBtn(!!zones[id])}
-                >
-                  {label}
-                </button>
-              ))}
+              {PAIN_ZONES.map(({ id, label }) => {
+                const level = LEVEL[zones[id]];
+                return (
+                  <button
+                    key={id} type="button"
+                    aria-expanded={openZone === id}
+                    onClick={() => setOpenZone(prev => (prev === id ? null : id))}
+                    style={zoneBtn(level?.color, openZone === id)}
+                  >
+                    {label}{level && ` · ${level.label}`}
+                  </button>
+                );
+              })}
             </div>
+
+            {openZone && (
+              <div role="group" aria-label="Intensidad del dolor" style={{ marginTop: 12 }}>
+                <p style={{ color: '#e2e8f0', fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
+                  {PAIN_ZONES.find(z => z.id === openZone).label}: ¿cuánto duele?
+                </p>
+                <div style={S.zoneGrid}>
+                  {LEVELS.map(l => (
+                    <button key={l.id} type="button"
+                      onClick={() => setZoneLevel(openZone, l.id)}
+                      style={zoneBtn(l.color)}>
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+                {zones[openZone] && (
+                  <button type="button" onClick={() => setZoneLevel(openZone, null)}
+                    style={{ ...zoneBtn(), width: '100%', marginTop: 7 }}>
+                    Sin dolor — quitar
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {saveError && (
